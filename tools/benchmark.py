@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Compare an unmodified Project Maya build with one W6800 DSpark preset."""
+"""Compare an unmodified Project Maya build with one DeepSeek V4.1 Flash AMD preset."""
 import argparse
 import csv
 import hashlib

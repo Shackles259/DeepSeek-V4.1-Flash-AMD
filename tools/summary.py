@@ -129,7 +129,7 @@ def report(kind, folder, dynamic=False):
     d = metrics(preset, read_results(kind, folder, dynamic))
     if dynamic:
         print('Dynamic', end='  ')
-    print(f"{kind:6}  Maya {d['stock']:.2f}  W6800 DSpark {d['release']:.2f} tok/s  "
+    print(f"{kind:6}  Maya {d['stock']:.2f}  AMD DSpark {d['release']:.2f} tok/s  "
           f"{d['gain']:+.2f}%  |  with prompt {d['stock_wall']:.2f} -> {d['release_wall']:.2f} tok/s"
           f"  |  identical output IDs {d['identical']}/{d['count']}")
     return d

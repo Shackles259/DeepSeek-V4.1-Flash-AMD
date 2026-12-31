@@ -1,0 +1,1240 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DeepSeek V4.1 Flash 推理加速 · AMD GPU</title>
+  <meta name="description" content="基于 Project Maya 和 DSpark 的 AMD GPU 推理优化。DeepSeek V4.1 Flash inference on AMD GPUs with Project Maya and DSpark.">
+  <meta name="theme-color" content="#102033">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="site.js"></script>
+</head>
+<body>
+<header>
+  <div class="top">
+    <a class="brand" href="#zh/overview">
+      <svg aria-hidden="true" width="37" height="27" viewBox="0 0 37 27">
+        <path fill="#0F2338" d="M0 25 10 2h6L6 25z"/>
+        <path fill="#008775" d="M10 25 20 2h6L16 25z"/>
+        <path fill="#7964D3" d="M20 25 30 2h6L26 25z"/>
+      </svg>
+      <span>DeepSeek V4.1 Flash <b>AMD</b></span>
+    </a>
+    <nav lang="zh" id="nav-zh" aria-label="文档"><a data-nav="overview" href="#zh/overview">概览</a><a data-nav="benchmarks" href="#zh/benchmarks">基准测试</a><a data-nav="amd" href="#zh/amd">显卡适配</a><a data-nav="release" href="#zh/release">发布说明</a><a data-nav="notices" href="#zh/notices">第三方声明</a></nav>
+    <nav lang="en" id="nav-en" aria-label="Guides" hidden><a data-nav="overview" href="#en/overview">Overview</a><a data-nav="benchmarks" href="#en/benchmarks">Benchmarks</a><a data-nav="amd" href="#en/amd">AMD GPUs</a><a data-nav="release" href="#en/release">Release</a><a data-nav="notices" href="#en/notices">Notices</a></nav>
+    <div class="switch" role="tablist" aria-label="语言 / Language">
+      <button type="button" role="tab" id="tab-zh" lang="zh-CN" aria-controls="panel-zh" aria-selected="true">简体中文</button>
+      <button type="button" role="tab" id="tab-en" lang="en" aria-controls="panel-en" aria-selected="false" tabindex="-1">English</button>
+    </div>
+  </div>
+</header>
+<noscript><p><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD">中文文档</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/README.en.md">English documentation</a></p></noscript>
+<main id="panel-zh" role="tabpanel" tabindex="0" aria-labelledby="tab-zh" lang="zh-CN">
+<section data-page="overview" data-title="DeepSeek V4.1 Flash 推理加速 · AMD GPU">
+<div class="hero">
+  <div class="intro">
+    <p class="eyebrow">PROJECT MAYA &nbsp; / &nbsp; DSPARK XS2</p>
+    <h1>DeepSeek V4.1 Flash<span>AMD GPU 推理加速</span></h1>
+    <p>本项目基于 <a href="https://github.com/mw00/project-maya">Project Maya</a> 和 DSpark，加速 DeepSeek V4.1 Flash 1214（<code>Maya-M-IQ3_XXS</code>）在 AMD GPU 上的本地推理。高频专家驻留显存，其余专家由 CPU 在主存中计算。</p>
+    <div class="actions">
+      <a class="primary" href="#zh/overview/setup">安装与运行 <span>↓</span></a>
+      <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD">GitHub <span>↗</span></a>
+    </div>
+  </div>
+  <figure>
+  <figcaption>解码速度 <span>tok/s</span></figcaption>
+  <div class="series"><h3>小说</h3><div class="bar"><span>原版 Maya</span><i aria-hidden="true"><b style="width:55.18%"></b></i><strong>24.83</strong><small>基线</small></div><div class="bar"><span>动态通用</span><i aria-hidden="true"><b style="width:62.69%"></b></i><strong>28.21</strong><small>+13.62%</small></div><div class="bar"><span>静态专精</span><i aria-hidden="true"><b style="width:68.69%"></b></i><strong>30.91</strong><small>+24.49%</small></div></div><div class="series"><h3>代码</h3><div class="bar"><span>原版 Maya</span><i aria-hidden="true"><b style="width:70.42%"></b></i><strong>31.69</strong><small>基线</small></div><div class="bar"><span>动态通用</span><i aria-hidden="true"><b style="width:82.47%"></b></i><strong>37.11</strong><small>+17.09%</small></div><div class="bar"><span>静态专精</span><i aria-hidden="true"><b style="width:92.16%"></b></i><strong>41.47</strong><small>+30.87%</small></div></div>
+  <div class="rig">Radeon PRO W6800 · 32 GiB &nbsp; / &nbsp; Maya 1.2.35</div>
+</figure>
+</div>
+<div class="layout"><aside><div class="toc"><strong>本页目录</strong><a class="level2" href="#zh/overview/throughput">测试平台与口径</a><a class="level2" href="#zh/overview/presets">选择配置</a><a class="level2" href="#zh/overview/setup">安装与运行</a><a class="level3" href="#zh/overview/verify">1. 核对发布包</a><a class="level3" href="#zh/overview/models">2. 环境与模型</a><a class="level3" href="#zh/overview/build">3. 编译与配置</a><a class="level3" href="#zh/overview/serve">4. 本地启动</a><a class="level3" href="#zh/overview/troubleshoot">5. 故障排查</a><a class="level2" href="#zh/overview/license">许可与致谢</a></div></aside>
+<article><h2 id="zh-overview-throughput" data-section="throughput"><a href="#zh/overview/throughput">测试平台与口径</a></h2>
+<p>以下数据实测于单张 Radeon PRO W6800 32 GiB 和双路 Xeon。W7800 和 MI50 32 GB 已通过交叉编译及配置检查，尚未实测完整模型。详见<a href="#zh/amd">显卡适配</a>。</p>
+<p>单位为 <strong>tok/s</strong>，所有增幅均相对同一任务的原版 <a href="https://github.com/mw00/project-maya/tree/51748ca0ee993e970e7dd15f06bbac624531e102">Project Maya 1.2.35</a>。基线从固定提交直接编译，使用上游初始专家表、自动线程与动态缓存。原版和三套预设均启用 DSpark XS2，使用同一台主机、模型、输入、采样参数、种子和 ROCm 兼容设置。</p>
+<p>每类 7 题，每题 2 个种子。总生成量除以总解码时间，排除加载、预热和提示处理。动态版先跑小说再跑代码，保留专家缓存。原版和静态版按任务单独加载。测试使用短提示，生成文本可能不同，长上下文速度和回答质量需单独评估。</p>
+<p><a href="throughput.svg">性能图</a> · <a href="#zh/benchmarks/wall">含提示处理的吞吐</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/dynamic/novel.csv">动态小说</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/dynamic/code.csv">动态代码</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/novel.csv">静态小说</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/code.csv">静态代码</a></p>
+<h2 id="zh-overview-presets" data-section="presets"><a href="#zh/overview/presets">选择配置</a></h2>
+<p><strong>混合使用</strong>时选 <code>dynamic --mixed</code>，在小说和代码之间切换无需重新加载模型。<strong>固定用途</strong>时选 <code>novel</code> 或 <code>code</code>，把对应任务常用的专家留在显存里。</p>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>适用场景</th>
+<th>构建目标</th>
+<th>配置命令参数</th>
+<th>草稿专家槽</th>
+<th>单步和累计阈值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>日常混合</td>
+<td><code>dynamic</code></td>
+<td><code>dynamic --mixed --reserve 2304</code></td>
+<td>102 / 84 / 40</td>
+<td>自适应</td>
+</tr>
+<tr>
+<td>小说、对白</td>
+<td><code>service</code></td>
+<td><code>novel</code></td>
+<td>68 / 44 / 40</td>
+<td>0.42 / 0.36</td>
+</tr>
+<tr>
+<td>编程、SQL</td>
+<td><code>service</code></td>
+<td><code>code</code></td>
+<td>102 / 84 / 40</td>
+<td>0.56 / 0.51</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>三套配置共用的优化</strong>包括 <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/patches/service.patch">HIP 与 CPU 计算内核</a>、DSpark 草稿选择与联合验证、AVX2 量化和双路 NUMA 专家调度。动态版和代码专精还会在条件满足时合并输出投影。</p>
+<p><strong>专家驻留策略</strong>决定哪些专家留在显存。动态版根据实际专家调用调整<a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/patches/dynamic.patch">缓存和验证阈值</a>，不需要用户标记任务类型。静态版使用只读的<a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/profiles/novel.csv">小说表</a>或<a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/profiles/code.csv">代码表</a>，关闭动态换入。</p>
+<h2 id="zh-overview-setup" data-section="setup"><a href="#zh/overview/setup">安装与运行</a></h2>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>实测平台</th>
+<th>配置</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPU</td>
+<td>AMD Radeon PRO W6800，32 GiB，<code>gfx1030</code>，HIP 设备 0</td>
+</tr>
+<tr>
+<td>CPU 与主存</td>
+<td>两颗 Xeon E5-2698B v3，合计 32 核 64 线程，2 个 NUMA 节点，247 GiB 内存</td>
+</tr>
+<tr>
+<td>系统与工具</td>
+<td>Ubuntu 26.04.1、Linux 7.0.0-48、ROCm/HIP 7.1、Clang 21、CMake、Ninja、Python 3.12</td>
+</tr>
+<tr>
+<td>模型</td>
+<td><a href="https://huggingface.co/peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF">DeepSeek V4.1 Flash 1214 Maya-M</a> · 6 个 GGUF 分片（约 333.25 GB） + DSpark XS2（约 4.25 GB）</td>
+</tr>
+<tr>
+<td>源码版本</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/MAYA_REV">Project Maya</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/GGML_REV">ggml</a></td>
+</tr>
+</tbody>
+</table></div>
+<p>实测版本为 <code>Maya-M-IQ3_XXS</code>。路由专家的 W2 使用 <code>IQ3_XXS</code>，W1 和 W3 使用 <code>IQ2_XXS</code>。稠密权重使用 <code>Q8_0</code>，Engram 表使用 <code>Q6_K</code>。</p>
+<p>完整模型仅在 W6800 上实测。W7800、MI50 32 GB、7900 XTX 等设备请先看<a href="#zh/amd">架构、依赖与调参</a>。</p>
+<h3 id="zh-overview-verify" data-section="verify"><a href="#zh/overview/verify">1. 核对发布包</a></h3>
+<p>解压或克隆后进入包含 <code>MAYA_REV</code> 和 <code>tools/</code> 的项目根目录。校验文件和复算数据只需 Python 3.10+ 和 <code>sha256sum</code>。运行推理另需完整的 Maya 环境、模型权重、CPU 内存和 HIP 工具链。</p>
+<pre><code class="language-bash">sha256sum -c SHA256SUMS
+python3 -B tools/summary.py --dynamic
+python3 -B tools/summary.py
+python3 -B tests/test_benchmark.py
+</code></pre>
+<h3 id="zh-overview-models" data-section="models"><a href="#zh/overview/models">2. 环境与模型</a></h3>
+<p>在项目根目录运行。已有匹配的 Maya 源码和模型时，保留 <code>PROJECT=&quot;$PWD&quot;</code>，将 <code>MAYA_SRC</code> 和 <code>MAYA_PACK</code> 指向现有路径，跳过克隆和安装。新安装需要为权重和编译文件预留磁盘空间。</p>
+<pre><code class="language-bash">export PROJECT=&quot;$PWD&quot;
+export MAYA_SRC=&quot;$PROJECT/.local/maya&quot;
+export MAYA_PACK=&quot;$PROJECT/.local/models/DeepSeek-V4.1-Flash-1214-Maya-GGUF/Maya-M/maya-ds4&quot;
+mkdir -p &quot;$PROJECT/.local&quot;
+git clone https://github.com/mw00/project-maya.git &quot;$MAYA_SRC&quot;
+git -C &quot;$MAYA_SRC&quot; checkout --detach &quot;$(cat MAYA_REV)&quot;
+(cd &quot;$MAYA_SRC&quot; &amp;&amp; ./maya.sh --setup --no-start --backend hip \
+  --model deepseek-1214-maya-m --models-dir &quot;$PROJECT/.local/models&quot; --gpu 0 --context 262144)
+</code></pre>
+<p><code>MAYA_PACK</code> 指向含 <code>ds4.txt</code>、<code>tensors.txt</code>、<code>engram.bin</code> 和 <code>tokenizer/</code> 的目录。若 ggml 位于其他位置，将 <code>GGML_SRC</code> 指向对应 <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/GGML_REV">llama.cpp 提交</a> 的源码根目录。</p>
+<pre><code class="language-bash">export PATH=&quot;$MAYA_SRC/.venv/bin:$PATH&quot;
+export GGML_SRC=&quot;$MAYA_SRC/third_party/llama.cpp&quot;
+python3 -B tools/benchmark.py mixed
+</code></pre>
+<p>上面的 <code>mixed</code> 命令核对两个题集的分词结果，不加载推理引擎。W6800 默认使用 Linux 系统工具链和 Clang 21。使用 <code>/opt/rocm</code> 时，先按 <a href="#zh/amd/toolchain">AMD 指南</a> 配置工具链路径。</p>
+<h3 id="zh-overview-build" data-section="build"><a href="#zh/overview/build">3. 编译与配置</a></h3>
+<p>编译脚本将固定提交导出到空目录，只修改导出副本。默认编译目标为 <code>gfx1030</code>。本地配置写入 <code>.local/config/</code>。</p>
+<p>按使用场景选择下面的构建目标。动态版只需构建一次，小说和代码共用同一配置。实测预留 2,304 MiB，另留 384 MiB 给后续分配。若已有配置，请用 <code>--out</code> 指向新目录并同步修改启动路径。</p>
+<p><strong>动态通用</strong></p>
+<pre><code class="language-bash">bash tools/build.sh dynamic
+python3 tools/configure.py dynamic --mixed --reserve 2304
+</code></pre>
+<p>混合预设使用单卡 GGUF 推理，CPU 专家需复制到主存。保留配置旁的 <code>priors-*.bin</code> 与 <code>mixed-*.bin</code>。后者会保存学习得到的专家计数，模型目录中的原始画像保持不变。省略 <code>--mixed</code> 会改用 Maya 的原生专家画像，无法复现本页动态配置。</p>
+<p><strong>静态专精</strong></p>
+<pre><code class="language-bash">bash tools/build.sh service
+python3 tools/configure.py novel
+python3 tools/configure.py code
+</code></pre>
+<p><strong>原版对照</strong></p>
+<pre><code class="language-bash">bash tools/build.sh stock
+</code></pre>
+<p>只在复测时需要构建原版。运行步骤和测试参数见<a href="#zh/benchmarks/reproduce">基准说明</a>。</p>
+<h3 id="zh-overview-serve" data-section="serve"><a href="#zh/overview/serve">4. 本地启动</a></h3>
+<p>确认显卡和 8041 端口空闲。将 <code>MODE</code> 设为 <code>novel</code>、<code>code</code> 或 <code>dynamic</code>。切换前按 Ctrl+C 停服，等待显存释放后再重新加载模型。</p>
+<pre><code class="language-bash">export MODE=dynamic
+(cd &quot;$MAYA_SRC&quot; &amp;&amp; python3 -m serve.server --engine maya \
+  --config &quot;$PROJECT/.local/config/$MODE.json&quot; --host 127.0.0.1 --port 8041)
+</code></pre>
+<p>模型加载完成后，在另一个终端验证服务。</p>
+<pre><code class="language-bash">curl --fail --silent --show-error http://127.0.0.1:8041/v1/models
+curl --fail --silent --show-error http://127.0.0.1:8041/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{&quot;model&quot;:&quot;deepseek-v4.1-flash-1214&quot;,&quot;messages&quot;:[{&quot;role&quot;:&quot;user&quot;,&quot;content&quot;:&quot;Write a Python iterator that yields adjacent pairs.&quot;}],&quot;max_tokens&quot;:128,&quot;temperature&quot;:0.2,&quot;top_p&quot;:0.95,&quot;chat_template_kwargs&quot;:{&quot;enable_thinking&quot;:false}}'
+</code></pre>
+<h3 id="zh-overview-troubleshoot" data-section="troubleshoot"><a href="#zh/overview/troubleshoot">5. 故障排查</a></h3>
+<ul>
+<li><strong>显存不足</strong>时，用新的 <code>--out</code> 目录将 <code>--context</code> 缩至 <code>32768</code>，再按需增加 <code>--reserve</code>。</li>
+<li><strong>配置冲突</strong>时，工具会保留旧配置。用新的 <code>--out</code> 路径，并同步调整启动命令的 <code>--config</code>。</li>
+<li><strong>设备不兼容</strong>时，先核对 <code>GPU_ARCH</code>、HIP 设备编号和 rocBLAS 支持，再按<a href="#zh/amd">显卡适配指南</a>重建。</li>
+</ul>
+<h2 id="zh-overview-license" data-section="license"><a href="#zh/overview/license">许可与致谢</a></h2>
+<p>本项目新增代码、脚本与文档使用 <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/LICENSE">MIT 许可证</a>。感谢 Project Maya、Strata 及其贡献者。上游许可见 <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/LICENSES/Project-Maya-MIT.txt">Maya MIT</a>。模型、分词器和外部依赖遵循各自条款，详见<a href="#zh/notices">第三方声明</a>。</p></article></div>
+</section>
+<section data-page="benchmarks" data-title="基准测试" hidden>
+
+<div class="layout"><aside><div class="toc"><strong>本页目录</strong><a class="level2" href="#zh/benchmarks/settings">对照设置</a><a class="level2" href="#zh/benchmarks/cache">动态缓存和专用内核</a><a class="level2" href="#zh/benchmarks/data">数据与计算</a><a class="level2" href="#zh/benchmarks/wall">含提示处理的吞吐</a><a class="level2" href="#zh/benchmarks/reproduce">复现</a></div></aside>
+<article><h1>基准测试</h1>
+<h2 id="zh-benchmarks-settings" data-section="settings"><a href="#zh/benchmarks/settings">对照设置</a></h2>
+<p>所有程序由 <a href="https://github.com/mw00/project-maya/tree/51748ca0ee993e970e7dd15f06bbac624531e102">Project Maya 1.2.35 的同一提交</a> 独立编译，使用相同的 HIP Release 选项和 <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/GGML_REV">ggml 依赖</a>。原版保留上游内置加速。测试比较整套配置的生成速度，无法单独量化某个内核的贡献。</p>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>原版</th>
+<th>动态</th>
+<th>静态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>构建</td>
+<td><code>stock</code></td>
+<td><code>dynamic</code></td>
+<td><code>service</code></td>
+</tr>
+<tr>
+<td>补丁</td>
+<td>无</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/patches/service.patch">内核</a> + <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/patches/dynamic.patch">动态缓存</a></td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/patches/service.patch">内核</a></td>
+</tr>
+<tr>
+<td>专家表</td>
+<td>上游初始表</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/tools/mixed.py">校准混合表</a></td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/profiles/novel.csv">小说</a> 或 <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/profiles/code.csv">代码</a></td>
+</tr>
+<tr>
+<td>专家动态换入</td>
+<td>开</td>
+<td>开</td>
+<td>关</td>
+</tr>
+<tr>
+<td>CPU 线程</td>
+<td>自动（32）</td>
+<td>自动（32）</td>
+<td>32</td>
+</tr>
+<tr>
+<td>显存预留（MiB）</td>
+<td>3,072</td>
+<td>2,304 + 384</td>
+<td>2,048 + 384</td>
+</tr>
+<tr>
+<td>DSpark 单步和累计阈值</td>
+<td>0.50 / 0.50</td>
+<td>自适应</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/profiles/index.json">按任务设置</a></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>共同条件</strong>　单卡 W6800、Maya-M、DSpark XS2 开启、上下文上限 262,144、单并发。每组从独立模型目录开始，不读取日常画像、历史显存占用或 PCIe 校准文件。使用相同聊天模板并关闭思考。输入是 46–107 个 token，<code>cold=1</code> 使每条请求都从第一个输入 token 读起。DSpark 在各组均显式启用，跳过安装器的速度校准。</p>
+<p>本机使用驱动默认设置时，原版在启动阶段的 HC 自检超时。所有实测均使用 <code>GPU_MAX_HW_QUEUES=3</code> 和 <code>HSA_ENABLE_SDMA=0</code>，参见 <a href="https://github.com/mw00/project-maya/blob/51748ca0ee993e970e7dd15f06bbac624531e102/docs/AMD_MAYA.md">Maya AMD 指南</a>。<code>--driver-defaults</code> 会同时去掉两边的兼容设置。</p>
+<p>小说题采样参数为温度 0.7、top-p 0.8、top-k 20、出现惩罚 1.5。代码题分别为 0.2、0.95、40 和 0。</p>
+<h2 id="zh-benchmarks-cache" data-section="cache"><a href="#zh/benchmarks/cache">动态缓存和专用内核</a></h2>
+<p>动态版的 <code>--mixed</code> 配置只装载一次，依次执行小说和代码各 15 条请求，保留前一组的缓存。原版分别从上游初始表启动。每组包括一条预热，切换时的预热不计速。这个次序会影响命中率，随机交替和长期运行的结果可能不同。</p>
+<ol>
+<li><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/tools/mixed.py">初始化</a>按层将两份校准表的专家排名转换为可比的权重，每个任务贡献相同的总权重。三层 DSpark 分别预留 102、84、40 个槽位。</li>
+<li><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/patches/dynamic.patch">运行时</a>在生成约 6 个 token 后检查最近的主模型专家调用，证据不足时在约 32 个 token 后再查一次。引擎不读取任务标签。路由足够集中时，小说使用 0.42 / 0.36，代码使用 0.56 / 0.51，否则沿用 0.50 / 0.50。显式请求阈值优先。</li>
+<li>两条后台线程负责专家换入。识别为小说后，同时在途上限为 10，切换后的 80 个窗口优先补入高频专家，持续逐窗口挑选。代码上限为 32，切换后的 48 个窗口更积极地换入，稳定后每四个窗口挑选一次。尚未识别时逐窗口挑选。每次挑选轮换优先提交的层，每个窗口仍更新热度并处理完成的拷贝。</li>
+</ol>
+<p>下表为一次动态引擎运行的总计，包括两条预热、28 条正式请求及 8 条计时后的独立检查。共 18 次命中小说策略、20 次命中代码策略，切换 4 次。计时只包含各任务的 14 条正式请求。</p>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>统计范围</th>
+<th style="text-align:right">Markov</th>
+<th style="text-align:right">联合验证</th>
+<th style="text-align:right">合并投影</th>
+<th style="text-align:right">双路批次</th>
+<th style="text-align:right">专家换入</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>整个进程</td>
+<td style="text-align:right">6,472</td>
+<td style="text-align:right">2,079</td>
+<td style="text-align:right">1,146</td>
+<td style="text-align:right">99,777</td>
+<td style="text-align:right">9,652</td>
+</tr>
+</tbody>
+</table></div>
+<p>合并投影只在草稿长度、首步置信度和输出层格式符合条件时触发。双路快速调度针对兼容的两节点线程池与 1–12 个 CPU 专家，其他批次沿用 Maya 的调度。</p>
+<p>静态画像为 40 × 384 个主专家计数及 3 行草稿计数，每行前 128 列有效。<code>configure.py</code> 校验形状和 SHA-256 后按小端 uint32 写入。两套静态配置使用只读画像。代码专精还启用 <code>--repeatable</code> 和 <code>MAYA_DS4_LAST_WINDOW=1</code>。</p>
+<h2 id="zh-benchmarks-data" data-section="data"><a href="#zh/benchmarks/data">数据与计算</a></h2>
+<p>每个任务使用同一份原版 Maya 实测记录。动态组复用了静态组测量时采集的原版行，未再次计时原版。汇总脚本核对原始 CSV 指纹、原版程序指纹、运行条件和每一行原版数据。用户本地复测会重新运行原版及所选配置。</p>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>任务</th>
+<th>配置</th>
+<th style="text-align:right">原版 token 数 / 解码秒数</th>
+<th style="text-align:right">本项目 token 数 / 解码秒数</th>
+<th style="text-align:right">输出完全相同</th>
+<th>数据文件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>小说</td>
+<td><code>dynamic</code></td>
+<td style="text-align:right">1,856 / 74.7486</td>
+<td style="text-align:right">1,856 / 65.7856</td>
+<td style="text-align:right">0 / 14</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/dynamic/novel.csv">CSV</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/dynamic/novel.json">JSON</a></td>
+</tr>
+<tr>
+<td>小说</td>
+<td><code>novel</code></td>
+<td style="text-align:right">1,856 / 74.7486</td>
+<td style="text-align:right">1,856 / 60.0436</td>
+<td style="text-align:right">0 / 14</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/novel.csv">CSV</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/novel.json">JSON</a></td>
+</tr>
+<tr>
+<td>代码</td>
+<td><code>dynamic</code></td>
+<td style="text-align:right">2,368 / 74.7247</td>
+<td style="text-align:right">2,368 / 63.8166</td>
+<td style="text-align:right">1 / 14</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/dynamic/code.csv">CSV</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/dynamic/code.json">JSON</a></td>
+</tr>
+<tr>
+<td>代码</td>
+<td><code>code</code></td>
+<td style="text-align:right">2,368 / 74.7247</td>
+<td style="text-align:right">2,368 / 57.0984</td>
+<td style="text-align:right">0 / 14</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/code.csv">CSV</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/code.json">JSON</a></td>
+</tr>
+</tbody>
+</table></div>
+<p><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/benchmarks/novel.json">小说题集</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/benchmarks/code.json">代码题集</a></p>
+<p>每个引擎排除首条 <code>warm</code> 预热，计入 7 题 × 2 个种子的全部正式请求。解码速度为 <code>1000 × Σtokens / Σdecode_ms</code>，增幅为 <code>100 × (实测速度 / 原版速度 − 1)%</code>，按未舍入数据计算。包含提示处理的本地吞吐为 <code>Σtokens / Σwall_s</code>，不含模型装载、请求间隔或网络耗时。</p>
+<p>输入和输出摘要使用小端 int32 token 序列的 SHA-256。相同种子仍可能产生不同文本。短提示的生成速度不能代表长上下文表现或输出质量。原版在两组计时结束后退出时报告了 HIP <code>SharedSignalPool</code> 警告，两次退出码均为 0，显存已释放。</p>
+<h2 id="zh-benchmarks-wall" data-section="wall"><a href="#zh/benchmarks/wall">含提示处理的吞吐</a></h2>
+<p>按相同的 14 条计分请求计算，每行单位为 tok/s。这里只计本地请求用时，包括读取提示和解码，排除模型加载、请求间隔和网络传输。</p>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>任务</th>
+<th style="text-align:right">原版 Maya</th>
+<th style="text-align:right">动态通用</th>
+<th style="text-align:right">静态专精</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>小说</td>
+<td style="text-align:right">21.40</td>
+<td style="text-align:right">24.03</td>
+<td style="text-align:right">26.55</td>
+</tr>
+<tr>
+<td>代码</td>
+<td style="text-align:right">25.44</td>
+<td style="text-align:right">28.78</td>
+<td style="text-align:right">31.73</td>
+</tr>
+</tbody>
+</table></div>
+<p>测速使用固定输出上限，可能在回答结束前停止。输出 ID 匹配数仅用于说明两端是否产生相同的 token 序列。完整回答仍需结合具体任务验证。</p>
+<h2 id="zh-benchmarks-reproduce" data-section="reproduce"><a href="#zh/benchmarks/reproduce">复现</a></h2>
+<p>离线核对随包结果只需 Python 3.10 或更高版本。</p>
+<pre><code class="language-bash">sha256sum -c SHA256SUMS
+python3 -B tools/summary.py --dynamic
+python3 -B tools/summary.py
+python3 -B tests/test_benchmark.py
+</code></pre>
+<p>按 <a href="#zh/overview/setup">README</a> 准备环境并编译 <code>stock</code> 和需要的目标。释放显卡后运行相应命令。基准脚本不管理系统服务或显卡时钟。</p>
+<p><strong>动态通用</strong></p>
+<pre><code class="language-bash">bash tests/cpu.sh .local/build/dynamic
+.local/build/dynamic/build-wave1030/maya-ds4 --wave-test
+python3 tools/benchmark.py mixed --reserve 2304 --run
+</code></pre>
+<p><code>mixed</code> 会依次加载两次原版和一次动态版。复现脚本只跑速度测试。<code>benchmark.py novel --dynamic</code> 和 <code>benchmark.py code --dynamic</code> 分别使用独立的原生初始画像，适合单项诊断。复现首页动态版数据请使用上方的 <code>mixed</code> 命令。</p>
+<p><strong>静态专精</strong></p>
+<pre><code class="language-bash">bash tests/cpu.sh
+.local/build/service/build-wave1030/maya-ds4 --wave-test
+python3 tools/benchmark.py novel --run
+python3 tools/benchmark.py code --run
+</code></pre>
+<p>在支持 <code>gpu_metrics</code> v1.3 的 W6800 上，可加 <code>--w6800-metrics /sys/class/drm/cardN</code> 并替换为真实卡号。实测每 140 ms 采样，忙时显存频率中位数为 1,000 MHz。单次 PPT0 标记允许等待恢复后重测一次，连续告警、温度异常、卡频或余量不足会终止测试。动态版最低采样显存余量为小说 866 MiB、代码 869 MiB，静态版对应为 473 和 644 MiB。所有正式请求均一次完成。</p>
+<p>运行数据和日志保存在 <code>.local/runs/</code> 下。使用 <code>python3 tools/summary.py novel --dynamic --dir 路径</code> 检查指定的动态结果。请勿发布 <code>.local/</code>。</p></article></div>
+</section>
+<section data-page="amd" data-title="AMD 显卡适配" hidden>
+
+<div class="layout"><aside><div class="toc"><strong>本页目录</strong><a class="level2" href="#zh/amd/probe">A. 探测设备与 BLAS</a><a class="level2" href="#zh/amd/cards">B. 显卡特定依赖</a><a class="level3" href="#zh/amd/w7800">Radeon PRO W7800 · gfx1100</a><a class="level3" href="#zh/amd/mi50">Instinct MI50 · gfx906</a><a class="level3" href="#zh/amd/xtx">RX 7900 XTX · gfx1100</a><a class="level3" href="#zh/amd/other">其他显卡</a><a class="level2" href="#zh/amd/toolchain">C. 编译、验证与启用</a><a class="level2" href="#zh/amd/tuning">D. 调参顺序</a></div></aside>
+<article><h1>AMD 显卡适配</h1>
+<p>同为 32 GB 的卡可以先复用专家排序，编译时需要指定本卡架构。目前只有 W6800 跑过完整模型，下面其他卡的参数都只是调试起点。</p>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>显卡</th>
+<th><code>GPU_ARCH</code></th>
+<th>波前</th>
+<th>起点建议</th>
+<th>验证状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Radeon PRO W6800 32 GB</td>
+<td><code>gfx1030</code></td>
+<td>32</td>
+<td>使用默认配置</td>
+<td>完整模型实测</td>
+</tr>
+<tr>
+<td><a href="https://www.amd.com/en/products/graphics/workstations/radeon-pro/w7800.html">Radeon PRO W7800 32 GB</a></td>
+<td><code>gfx1100</code></td>
+<td>32</td>
+<td>32K 上下文，动态 2,304 MiB，静态 2,048 MiB</td>
+<td>仅交叉编译</td>
+</tr>
+<tr>
+<td><a href="https://www.amd.com/en/products/specifications/accelerators.html">Instinct MI50 32 GB</a></td>
+<td><code>gfx906</code></td>
+<td>64</td>
+<td>先验 BLAS，再跑原版</td>
+<td>实验性，仅交叉编译</td>
+</tr>
+<tr>
+<td>RX 7900 XTX 24 GB</td>
+<td><code>gfx1100</code></td>
+<td>32</td>
+<td>先测 8K–32K，看专家驻留数</td>
+<td>未实测</td>
+</tr>
+<tr>
+<td>其他独显</td>
+<td>探测为准</td>
+<td>查询为准</td>
+<td>先核对上游目标列表</td>
+<td>未验证</td>
+</tr>
+</tbody>
+</table></div>
+<p>支持矩阵和波前说明见 AMD <a href="https://rocm.docs.amd.com/projects/install-on-linux/en/docs-7.1.1/reference/system-requirements.html">ROCm 7.1.1 Linux 支持表</a>与 <a href="https://rocm.docs.amd.com/projects/HIP/en/docs-7.1.1/how-to/hip_cpp_language_extensions.html#warpsize">HIP 波前文档</a>。</p>
+<h2 id="zh-amd-probe" data-section="probe"><a href="#zh/amd/probe">A. 探测设备与 BLAS</a></h2>
+<p>请在项目根目录运行命令。目标环境需要 HIP 和 hipBLAS 开发包。先核对 HIP 编号和 PCI 地址。</p>
+<pre><code class="language-bash">export PROJECT=&quot;$PWD&quot;
+mkdir -p .local
+hipconfig --version
+rocminfo | grep -E 'Name: +gfx|Marketing Name:|Wavefront Size:'
+hipcc -std=c++17 tools/hip_probe.cpp -lhipblas -o .local/hip-probe
+.local/hip-probe
+</code></pre>
+<p>按输出设置 <code>GPU_ID</code> 和 <code>GPU_ARCH</code>（若带 <code>:xnack-</code> 后缀只取冒号前），GPU 空闲时跑一下 <code>--gemm</code>（示例为 W7800，MI50 改成 <code>gfx906</code>）。</p>
+<pre><code class="language-bash">export GPU_ID=0
+export GPU_ARCH=gfx1100
+export BUILD_ROOT=&quot;$PROJECT/.local/targets/$GPU_ARCH/build&quot;
+export CFG_DIR=&quot;$PROJECT/.local/targets/$GPU_ARCH/config&quot;
+.local/hip-probe --gemm &quot;$GPU_ID&quot;
+</code></pre>
+<p>若设置了 <code>GPU_ARCH</code>，探针会在矩阵计算前核对选中设备的实际架构，避免测错卡。可选的离线检查只读取指定目录的文件名，适合检查 MI50 的运行库。返回 0 表示两类文件都存在，1 表示某类文件缺少目标架构，2 表示无法判断或参数有误。仍需用实机跑 GEMM。</p>
+<pre><code class="language-bash"># Example directory on this Linux host. Select the actual library directory on yours.
+python3 tools/rocblas_check.py /usr/lib/x86_64-linux-gnu/rocblas/5.1.0/library --arch gfx906
+</code></pre>
+<p>正常会打印 <code>SGEMM 128x128 OK</code>。若失败先检查运行库和设备。</p>
+<h2 id="zh-amd-cards" data-section="cards"><a href="#zh/amd/cards">B. 显卡特定依赖</a></h2>
+<p>已交叉编译 <code>dynamic</code> 和 <code>service</code>，并核对架构、内核选择和配置。这里的交叉编译覆盖 <code>gfx1100</code> 和 <code>gfx906</code>。完整推理仍需目标机实测。</p>
+<h3 id="zh-amd-w7800" data-section="w7800"><a href="#zh/amd/w7800">Radeon PRO W7800 · <code>gfx1100</code></a></h3>
+<p>保留 32 线程归约。固定版本的 Maya 会编译包含 rocWMMA 的共享代码，如果报缺少 <code>rocwmma/rocwmma.hpp</code> 或 <code>internal/accessors.hpp</code>，安装<a href="https://rocm.docs.amd.com/projects/rocWMMA/en/docs-7.1.0/install/installation.html">完整头文件</a>，或拉一份匹配版本的源码（下方为 ROCm 7.1.0 示例），在安装和编译前设好头文件路径。</p>
+<pre><code class="language-bash">git clone --depth 1 --branch rocm-7.1.0 https://github.com/ROCm/rocWMMA.git .local/rocWMMA
+INC=&quot;$PROJECT/.local/rocWMMA/library/include&quot;
+test -f &quot;$INC/rocwmma/rocwmma.hpp&quot; &amp;&amp; test -f &quot;$INC/rocwmma/internal/accessors.hpp&quot;
+export ROCWMMA_INCLUDE=&quot;$INC&quot;
+export CPLUS_INCLUDE_PATH=&quot;$INC${CPLUS_INCLUDE_PATH:+:$CPLUS_INCLUDE_PATH}&quot;
+</code></pre>
+<p><code>build.sh</code> 先检查两份头文件，通过后才创建编译目录。它会自动识别上面的本地目录。头文件检查失败时，补齐后重跑同一命令即可。</p>
+<h3 id="zh-amd-mi50" data-section="mi50"><a href="#zh/amd/mi50">Instinct MI50 · <code>gfx906</code></a></h3>
+<p>AMD 已停止支持 MI50（<a href="https://rocm.docs.amd.com/en/docs-6.0.0/about/release-notes.html#amd-instinct-mi50-end-of-support-notice">说明</a>），本机虽能编出 <code>gfx906</code> 代码，但 rocBLAS 目录里没有对应设备库，需要目标机自带匹配的 HIP / hipBLAS / rocBLAS。如果已有可用的 ROCm 6.x 环境，安装器支持按<a href="https://github.com/mw00/project-maya/blob/51748ca0ee993e970e7dd15f06bbac624531e102/docs/AMD_MAYA.md">上游文档</a>传 <code>MAYA_HIP_ALLOW_ROCM6=1</code> 放行版本检查（未在 ROCm 6.x 上实测）。</p>
+<pre><code class="language-bash">find &quot;${ROCM_ROOT:-/usr}/lib&quot; -ipath '*rocblas*' -iname '*gfx906*' -print | head
+</code></pre>
+<p>另外，Maya 的 <a href="https://github.com/mw00/project-maya/blob/51748ca0ee993e970e7dd15f06bbac624531e102/cmake/hip_backend.cmake">hip_backend.cmake</a> 会为 <code>gfx906</code> 开启 <code>MAYA_HIP_WAVE64=1</code>，<a href="https://github.com/mw00/project-maya/blob/51748ca0ee993e970e7dd15f06bbac624531e102/include/maya/hip_compat/intrinsics.hpp">兼容层</a>把硬件 wave64 拆成两组逻辑 32 线程。应保留 32 线程索引、掩码和 shuffle 宽度，并使用设备实际报告的架构。</p>
+<h3 id="zh-amd-xtx" data-section="xtx"><a href="#zh/amd/xtx">RX 7900 XTX · <code>gfx1100</code></a></h3>
+<p>架构与 W7800 相同，24 GB 显存可容纳的专家更少。可先把下方命令中的 <code>32768</code> 改为 <code>8192</code>，在本机核对缓存命中率和显存余量后再拉长上下文。</p>
+<h3 id="zh-amd-other" data-section="other"><a href="#zh/amd/other">其他显卡</a></h3>
+<p>先查 <code>cmake/hip_backend.cmake</code> 和 <code>maya.py</code> 的目标列表（安装器支持范围可能比 CMake 窄）。换模型或量化版本需重新验证画像维度和内核形状。</p>
+<h2 id="zh-amd-toolchain" data-section="toolchain"><a href="#zh/amd/toolchain">C. 编译、验证与启用</a></h2>
+<p>按 <a href="#zh/overview/setup">README</a> 设置 <code>PROJECT</code>、<code>MAYA_SRC</code>、<code>MAYA_PACK</code>、<code>GGML_SRC</code> 和 A 节变量。首次安装时把 <code>--gpu 0 --context 262144</code> 换成 <code>--gpu &quot;$GPU_ID&quot; --context 32768</code>。如果用的是 <code>/opt/rocm</code> 下的 AMD 官方工具链，还需要设置工具链路径（Ubuntu 系统包可跳过）。</p>
+<pre><code class="language-bash">export ROCM_ROOT=/opt/rocm
+export ROCM_PATH=&quot;$ROCM_ROOT&quot;
+export LLVM_BIN=&quot;$ROCM_ROOT/llvm/bin&quot;
+export CC=&quot;$LLVM_BIN/clang&quot; CXX=&quot;$LLVM_BIN/clang++&quot; HIP_COMPILER=&quot;$LLVM_BIN/clang++&quot;
+export PATH=&quot;$ROCM_ROOT/bin:$LLVM_BIN:$PATH&quot;
+</code></pre>
+<p>先验证原版。使用实际设备编号，保持单卡。</p>
+<pre><code class="language-bash">unset GPU_MAX_HW_QUEUES HSA_ENABLE_SDMA MAYA_WV1030
+bash tools/build.sh stock
+python3 tools/configure.py stock --gpu &quot;$GPU_ID&quot; --context 32768 --driver-defaults --out &quot;$CFG_DIR&quot;
+(cd &quot;$MAYA_SRC&quot; &amp;&amp; python3 -m serve.server --engine maya \
+  --config &quot;$CFG_DIR/stock.json&quot; --host 127.0.0.1 --port 8041)
+</code></pre>
+<p>完成一次生成后按 Ctrl+C 停服，等待显存释放。编译并检查发布版，<code>CMakeCache.txt</code> 里的两项架构都应与探针一致。</p>
+<pre><code class="language-bash">TARGET=dynamic
+bash tools/build.sh &quot;$TARGET&quot;
+engine=&quot;$BUILD_ROOT/$TARGET/build-wave1030&quot;
+grep -E '^(CMAKE_HIP_ARCHITECTURES|Q4_HIP_ARCHITECTURES):' &quot;$engine/CMakeCache.txt&quot;
+HIP_VISIBLE_DEVICES=&quot;$GPU_ID&quot; &quot;$engine/maya-ds4&quot; --wave-test
+</code></pre>
+<p>合成校验应输出 <code>WavePass 12 markov, 96 verify+bonus, 648 outputs exact</code>。出现 <code>invalid device function</code> 或 <code>no kernel image</code> 时，请核对可见设备、架构和运行库，改用空目录重编。</p>
+<p>按目标选择下列一组命令。使用驱动默认设置，将 16 改成适合本机的 CPU 线程数。复测会加载完整模型，显卡空闲后运行。</p>
+<p><strong>动态通用</strong> · <code>TARGET=dynamic</code></p>
+<pre><code class="language-bash">hw=(--gpu &quot;$GPU_ID&quot; --context 32768 --reserve 2304 --cpu-threads 16 --driver-defaults)
+python3 tools/benchmark.py mixed &quot;${hw[@]}&quot; --run
+python3 tools/configure.py dynamic --mixed &quot;${hw[@]}&quot; --out &quot;$CFG_DIR&quot;
+(cd &quot;$MAYA_SRC&quot; &amp;&amp; python3 -m serve.server --engine maya \
+  --config &quot;$CFG_DIR/dynamic.json&quot; --host 127.0.0.1 --port 8041)
+</code></pre>
+<p><strong>静态专精</strong> · <code>TARGET=service</code></p>
+<p>将 C 节中 <code>TARGET=dynamic</code> 改成 <code>TARGET=service</code> 后运行上方构建与内核校验。下面以小说为例，代码任务将 <code>MODE</code> 改成 <code>code</code>。</p>
+<pre><code class="language-bash">MODE=novel
+hw=(--gpu &quot;$GPU_ID&quot; --context 32768 --reserve 2048 --cpu-threads 16 --driver-defaults)
+python3 tools/benchmark.py &quot;$MODE&quot; &quot;${hw[@]}&quot; --run
+python3 tools/configure.py &quot;$MODE&quot; &quot;${hw[@]}&quot; --out &quot;$CFG_DIR&quot;
+(cd &quot;$MAYA_SRC&quot; &amp;&amp; python3 -m serve.server --engine maya \
+  --config &quot;$CFG_DIR/$MODE.json&quot; --host 127.0.0.1 --port 8041)
+</code></pre>
+<p>基准测试两边共享 <code>--gpu</code>、<code>--context</code> 和 <code>--driver-defaults</code>，其余调参仅用于发布版。原版保留独显默认的 3,072 MiB 预留。更换配置时用新目录保存，保留原有文件。</p>
+<h2 id="zh-amd-tuning" data-section="tuning"><a href="#zh/amd/tuning">D. 调参顺序</a></h2>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>现象</th>
+<th>建议</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>显存不足</td>
+<td>先缩到 8K 上下文，再试 <code>--reserve 2560</code> 或 <code>3072</code>。</td>
+</tr>
+<tr>
+<td>显存充足</td>
+<td>从 32K 逐步增大，实测长提示。</td>
+</tr>
+<tr>
+<td>草稿较慢</td>
+<td>静态版每次仅改一层。混合版固定槽位。</td>
+</tr>
+<tr>
+<td>CPU 等待</td>
+<td>在物理核数内测试 16、24、32 线程。</td>
+</tr>
+<tr>
+<td>速度异常</td>
+<td>核对忙时显存频率、专家驻留和驱动日志。</td>
+</tr>
+</tbody>
+</table></div></article></div>
+</section>
+<section data-page="release" data-title="DeepSeek V4.1 Flash 推理加速 · AMD GPU · v1.0.0 发布说明" hidden>
+
+<div class="layout"><aside><div class="toc"><strong>相关文档</strong><a href="#zh/overview">概览</a><a href="#zh/benchmarks">基准测试</a><a href="#zh/amd">显卡适配</a><a href="#zh/notices">第三方声明</a></div></aside>
+<article><h1>DeepSeek V4.1 Flash 推理加速 · AMD GPU · v1.0.0 发布说明</h1>
+<p><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/tag/v1.0.0">下载与校验</a> · <a href="throughput.svg">高清性能图</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/LICENSE">MIT 许可证</a></p>
+<p>本项目基于 Project Maya 和 DSpark，为 AMD GPU 优化 DeepSeek V4.1 Flash 推理。在一张 32 GiB Radeon PRO W6800、双路 Xeon E5-2698B v3 和 247 GiB 系统内存上，我们实测了 DeepSeek V4.1 Flash 1214 <code>Maya-M-IQ3_XXS</code> 与 DSpark XS2。</p>
+<p>日常混合使用选 <code>dynamic --mixed</code>。服务根据实际专家路由调整显存缓存和草稿验证阈值，小说与代码之间切换无需重载。固定用途可选 <code>novel</code> 或 <code>code</code>，将对应的高频专家保留在显存里。</p>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>解码速度（tok/s）</th>
+<th style="text-align:right">原版 Maya 1.2.35</th>
+<th style="text-align:right">动态通用</th>
+<th style="text-align:right">静态专精</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>小说</td>
+<td style="text-align:right">24.83</td>
+<td style="text-align:right"><strong>28.21</strong>（+13.62%）</td>
+<td style="text-align:right"><strong>30.91</strong>（+24.49%）</td>
+</tr>
+<tr>
+<td>代码</td>
+<td style="text-align:right">31.69</td>
+<td style="text-align:right"><strong>37.11</strong>（+17.09%）</td>
+<td style="text-align:right"><strong>41.47</strong>（+30.87%）</td>
+</tr>
+</tbody>
+</table></div>
+<p>每项增幅都以未经本项目修改的 Maya 为基线，保留上游原生加速。两类任务各 7 题、每题 2 个种子，以总生成量除以总解码时间，排除加载、预热和提示处理。动态版先跑小说再跑代码并保留缓存，原版和静态版分任务加载。测试使用短提示，不能据此判断长上下文速度或输出质量。</p>
+<p>从<a href="#zh/overview">项目首页</a>开始安装，查看<a href="#zh/benchmarks">基准测试与复现</a>或<a href="#zh/amd">AMD 显卡适配指南</a>。只有 W6800 做过完整模型测试。W7800 和 MI50 对应的 <code>gfx1100</code> 和 <code>gfx906</code> 已通过交叉编译和配置检查。</p>
+<p>本项目新增内容采用 MIT 许可证。感谢 Project Maya、Strata 及其贡献者。压缩包包含补丁、专家表、工具、测试和逐题计时。模型权重和推理运行环境需另行准备。</p></article></div>
+</section>
+<section data-page="notices" data-title="第三方声明" hidden>
+
+<div class="layout"><aside><div class="toc"><strong>本页目录</strong><a class="level2" href="#zh/notices/included">随附内容</a><a class="level2" href="#zh/notices/dependencies">外部依赖</a></div></aside>
+<article><h1>第三方声明</h1>
+<p>本仓库的新增内容使用 <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/LICENSE">MIT 许可证</a>。下表列出随附内容的来源和需要另行取得的依赖。项目与下列维护者没有隶属关系。</p>
+<h2 id="zh-notices-included" data-section="included"><a href="#zh/notices/included">随附内容</a></h2>
+<p><a href="https://github.com/mw00/project-maya">Project Maya</a> 1.2.35 · Git <code>51748ca0ee993e970e7dd15f06bbac624531e102</code></p>
+<p>两份补丁包含上游 DS4 和共享采样器的源码上下文及改动。静态专家表来自路由校准，其中部分计数参考了 Maya 的初始画像。</p>
+<ul>
+<li>在 <code>src/ds4/</code> 中修改了 <code>ds4_main.cpp</code>、<code>ds4_model.cu</code>、<code>ds4_model.hpp</code>、<code>ds4_kernels.cu</code>、<code>ds4_gguf_cpu.hpp</code>、<code>ds4_iq_cpu.cpp</code>。</li>
+<li>在 <code>src/ds4/</code> 中新增了 <code>wv1030.h</code>、<code>ds4_hsw_duo.hpp</code>、<code>ds4_hsw_q8.hpp</code>。</li>
+<li>共享采样器的改动位于 <code>src/kernels/cuda/sampler.cu</code>。</li>
+</ul>
+<p>上游的署名与许可原文保存在 <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/LICENSES/Project-Maya-MIT.txt">Project-Maya-MIT.txt</a>。</p>
+<p>Copyright (c) 2026 Peasant Smith and the Project Maya contributors<br>
+Copyright (c) 2026 Niko1221 and the Strata contributors</p>
+<h2 id="zh-notices-dependencies" data-section="dependencies"><a href="#zh/notices/dependencies">外部依赖</a></h2>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>范围</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/mw00/project-maya/blob/51748ca0ee993e970e7dd15f06bbac624531e102/LICENSES.md">Maya 许可说明</a></td>
+<td>本项目使用 DS4 和共享采样器。Maya 的其他引擎有各自的条款。</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ggml-org/llama.cpp">llama.cpp 中的 ggml</a></td>
+<td>构建所需的依赖，版本见 <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/GGML_REV">GGML_REV</a>。推理由 Maya 的 DS4 引擎执行。</td>
+</tr>
+<tr>
+<td><a href="https://huggingface.co/peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF">DeepSeek V4.1 Flash 1214 Maya-M</a> 和 DSpark XS2</td>
+<td>权重、分词器和模型文件由使用者按各自条款取得。</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ROCm/ROCm">ROCm</a>, LLVM, CMake, Ninja, Python 和 Maya 运行时软件包</td>
+<td>构建和运行时依赖由使用者另行安装。</td>
+</tr>
+</tbody>
+</table></div>
+<p>源代码压缩包不含任何上游完整源码树、可执行文件或模型权重。本仓库的许可证仅适用于有权按该许可提供的内容。自行分发构建产物时，请根据实际链接和随附的文件复核相应许可及声明。</p></article></div>
+</section>
+</main>
+<main id="panel-en" role="tabpanel" tabindex="0" aria-labelledby="tab-en" lang="en" hidden>
+<section data-page="overview" data-title="DeepSeek V4.1 Flash Inference Acceleration on AMD GPUs">
+<div class="hero">
+  <div class="intro">
+    <p class="eyebrow">PROJECT MAYA &nbsp; / &nbsp; DSPARK XS2</p>
+    <h1>DeepSeek V4.1 Flash<span>Faster inference on AMD GPUs</span></h1>
+    <p>This project accelerates local inference for DeepSeek V4.1 Flash 1214 (<code>Maya-M-IQ3_XXS</code>) on AMD GPUs with <a href="https://github.com/mw00/project-maya">Project Maya</a> and DSpark. Frequently used experts stay in VRAM while the CPU runs the rest in system memory.</p>
+    <div class="actions">
+      <a class="primary" href="#en/overview/setup">Get started <span>↓</span></a>
+      <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD">GitHub <span>↗</span></a>
+    </div>
+  </div>
+  <figure>
+  <figcaption>Decode throughput <span>tok/s</span></figcaption>
+  <div class="series"><h3>Fiction</h3><div class="bar"><span>Stock Maya</span><i aria-hidden="true"><b style="width:55.18%"></b></i><strong>24.83</strong><small>Base</small></div><div class="bar"><span>Mixed</span><i aria-hidden="true"><b style="width:62.69%"></b></i><strong>28.21</strong><small>+13.62%</small></div><div class="bar"><span>Static</span><i aria-hidden="true"><b style="width:68.69%"></b></i><strong>30.91</strong><small>+24.49%</small></div></div><div class="series"><h3>Code</h3><div class="bar"><span>Stock Maya</span><i aria-hidden="true"><b style="width:70.42%"></b></i><strong>31.69</strong><small>Base</small></div><div class="bar"><span>Mixed</span><i aria-hidden="true"><b style="width:82.47%"></b></i><strong>37.11</strong><small>+17.09%</small></div><div class="bar"><span>Static</span><i aria-hidden="true"><b style="width:92.16%"></b></i><strong>41.47</strong><small>+30.87%</small></div></div>
+  <div class="rig">Radeon PRO W6800 · 32 GiB &nbsp; / &nbsp; Maya 1.2.35</div>
+</figure>
+</div>
+<div class="layout"><aside><div class="toc"><strong>On this page</strong><a class="level2" href="#en/overview/throughput">How we measured performance</a><a class="level2" href="#en/overview/presets">Choose a preset</a><a class="level2" href="#en/overview/setup">Setup</a><a class="level3" href="#en/overview/verify">1. Check the package</a><a class="level3" href="#en/overview/models">2. Prepare the model</a><a class="level3" href="#en/overview/build">3. Build and configure</a><a class="level3" href="#en/overview/serve">4. Serve locally</a><a class="level3" href="#en/overview/troubleshoot">5. Troubleshooting</a><a class="level2" href="#en/overview/license">License and credits</a></div></aside>
+<article><h2 id="en-overview-throughput" data-section="throughput"><a href="#en/overview/throughput">How we measured performance</a></h2>
+<p>The figures below are from a single 32 GiB Radeon PRO W6800 and two Xeon CPUs. W7800 and MI50 32 GB passed cross-build and configuration checks. Full-model testing on those cards is pending. See the <a href="#en/amd">AMD GPU guide</a>.</p>
+<p>Rates are in <strong>tok/s</strong>. Each gain is relative to unmodified <a href="https://github.com/mw00/project-maya/tree/51748ca0ee993e970e7dd15f06bbac624531e102">Project Maya 1.2.35</a> on the same task. Stock uses the shipped expert profile, automatic thread count and dynamic cache. All runs use native DSpark XS2 and share the host, model, prompts, sampling settings, seeds and ROCm compatibility settings.</p>
+<p>Each workload has seven prompts with two seeds each. Rates use total output tokens divided by total decode time, excluding loading, warm-up and prompt processing. The mixed run carries the cache from fiction into code. Stock and static runs load separately per workload. These short prompts can yield different text. Long-context speed and answer quality need separate evaluation.</p>
+<p><a href="throughput.svg">Chart</a> · <a href="#en/benchmarks/wall">Throughput with prompt processing</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/dynamic/novel.csv">Mixed fiction</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/dynamic/code.csv">Mixed code</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/novel.csv">Static fiction</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/code.csv">Static code</a></p>
+<h2 id="en-overview-presets" data-section="presets"><a href="#en/overview/presets">Choose a preset</a></h2>
+<p><strong>For mixed workloads</strong>, choose <code>dynamic --mixed</code> to switch between fiction and code without reloading the model. <strong>For dedicated workloads</strong>, choose <code>novel</code> or <code>code</code> to keep frequently used experts for that task in VRAM.</p>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>Workload</th>
+<th>Build</th>
+<th>Configure arguments</th>
+<th>Draft slots</th>
+<th>Step and cumulative</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mixed</td>
+<td><code>dynamic</code></td>
+<td><code>dynamic --mixed --reserve 2304</code></td>
+<td>102 / 84 / 40</td>
+<td>Adaptive</td>
+</tr>
+<tr>
+<td>Fiction and dialogue</td>
+<td><code>service</code></td>
+<td><code>novel</code></td>
+<td>68 / 44 / 40</td>
+<td>0.42 / 0.36</td>
+</tr>
+<tr>
+<td>Code and SQL</td>
+<td><code>service</code></td>
+<td><code>code</code></td>
+<td>102 / 84 / 40</td>
+<td>0.56 / 0.51</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Shared optimizations</strong> include <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/patches/service.patch">HIP and CPU kernels</a>, DSpark draft selection and joint verification, AVX2 quantization and dual-socket NUMA scheduling. Mixed and code presets also batch eligible output projections.</p>
+<p><strong>Expert placement</strong> determines which experts stay in VRAM. The mixed preset adjusts <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/patches/dynamic.patch">cache placement and thresholds</a> from observed routing without task labels. Static presets keep a fixed set of experts using the read-only <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/profiles/novel.csv">fiction</a> or <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/profiles/code.csv">code</a> profile.</p>
+<h2 id="en-overview-setup" data-section="setup"><a href="#en/overview/setup">Setup</a></h2>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>Reference host</th>
+<th>Configuration</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPU</td>
+<td>AMD Radeon PRO W6800, 32 GiB, <code>gfx1030</code>, HIP device 0</td>
+</tr>
+<tr>
+<td>CPU / RAM</td>
+<td>2 × Xeon E5-2698B v3, 32 cores / 64 threads, 2 NUMA nodes, 247 GiB RAM</td>
+</tr>
+<tr>
+<td>OS / Tools</td>
+<td>Ubuntu 26.04.1, Linux 7.0.0-48, ROCm/HIP 7.1, Clang 21, CMake, Ninja, Python 3.12</td>
+</tr>
+<tr>
+<td>Model</td>
+<td><a href="https://huggingface.co/peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF">DeepSeek V4.1 Flash 1214 Maya-M</a> · 6 GGUF shards (~333.25 GB) + DSpark XS2 (~4.25 GB)</td>
+</tr>
+<tr>
+<td>Source</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/MAYA_REV">Project Maya</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/GGML_REV">ggml</a></td>
+</tr>
+</tbody>
+</table></div>
+<p>The benchmark uses <code>Maya-M-IQ3_XXS</code>. Routed experts use <code>IQ3_XXS</code> for W2 and <code>IQ2_XXS</code> for W1 and W3. Dense weights use <code>Q8_0</code> and Engram tables use <code>Q6_K</code>.</p>
+<p>Full-model measurements cover the W6800. For W7800, MI50 32 GB, 7900 XTX and other cards, start with the <a href="#en/amd">AMD guide</a>.</p>
+<h3 id="en-overview-verify" data-section="verify"><a href="#en/overview/verify">1. Check the package</a></h3>
+<p>After cloning or extracting the archive, open the project root containing <code>MAYA_REV</code> and <code>tools/</code>. Verify the files and recompute the published results with Python 3.10+ and <code>sha256sum</code>. Running inference additionally requires the Maya environment, model weights, host memory and HIP toolchain.</p>
+<pre><code class="language-bash">sha256sum -c SHA256SUMS
+python3 -B tools/summary.py --dynamic
+python3 -B tools/summary.py
+python3 -B tests/test_benchmark.py
+</code></pre>
+<h3 id="en-overview-models" data-section="models"><a href="#en/overview/models">2. Prepare the model</a></h3>
+<p>Run from the project root. For an existing installation, keep <code>PROJECT=&quot;$PWD&quot;</code>, set <code>MAYA_SRC</code> and <code>MAYA_PACK</code> to your existing paths and skip cloning and setup. Allow room for model weights and builds on a fresh installation.</p>
+<pre><code class="language-bash">export PROJECT=&quot;$PWD&quot;
+export MAYA_SRC=&quot;$PROJECT/.local/maya&quot;
+export MAYA_PACK=&quot;$PROJECT/.local/models/DeepSeek-V4.1-Flash-1214-Maya-GGUF/Maya-M/maya-ds4&quot;
+mkdir -p &quot;$PROJECT/.local&quot;
+git clone https://github.com/mw00/project-maya.git &quot;$MAYA_SRC&quot;
+git -C &quot;$MAYA_SRC&quot; checkout --detach &quot;$(cat MAYA_REV)&quot;
+(cd &quot;$MAYA_SRC&quot; &amp;&amp; ./maya.sh --setup --no-start --backend hip \
+  --model deepseek-1214-maya-m --models-dir &quot;$PROJECT/.local/models&quot; --gpu 0 --context 262144)
+</code></pre>
+<p><code>MAYA_PACK</code> must contain <code>ds4.txt</code>, <code>tensors.txt</code>, <code>engram.bin</code> and <code>tokenizer/</code>. If ggml lives elsewhere, point <code>GGML_SRC</code> to the <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/GGML_REV">pinned llama.cpp checkout</a>.</p>
+<pre><code class="language-bash">export PATH=&quot;$MAYA_SRC/.venv/bin:$PATH&quot;
+export GGML_SRC=&quot;$MAYA_SRC/third_party/llama.cpp&quot;
+python3 -B tools/benchmark.py mixed
+</code></pre>
+<p>This <code>mixed</code> command checks tokenization for both schedules without loading the engine. W6800 builds default to the system toolchain and Clang 21 on Linux. For <code>/opt/rocm</code> installations, set <a href="#en/amd/toolchain">toolchain paths</a> before building.</p>
+<h3 id="en-overview-build" data-section="build"><a href="#en/overview/build">3. Build and configure</a></h3>
+<p>The build script exports the pinned commit to an empty directory and patches only the exported copy. It targets <code>gfx1030</code> by default. Local configs go in <code>.local/config/</code>.</p>
+<p>Choose the build for your workload. One dynamic build and one config cover both tasks. The measured setup reserved 2,304 MiB plus 384 MiB for late allocations. If an existing config differs, use a fresh <code>--out</code> directory and update the launch path.</p>
+<p><strong>Mixed workloads</strong></p>
+<pre><code class="language-bash">bash tools/build.sh dynamic
+python3 tools/configure.py dynamic --mixed --reserve 2304
+</code></pre>
+<p>The mixed preset needs single-GPU GGUF inference with host expert copies in RAM. Keep <code>priors-*.bin</code> and <code>mixed-*.bin</code> beside the config. The latter stores learned expert counts separately from the pack profile. Omitting <code>--mixed</code> selects Maya’s native profile and changes the configuration measured here.</p>
+<p><strong>Static presets</strong></p>
+<pre><code class="language-bash">bash tools/build.sh service
+python3 tools/configure.py novel
+python3 tools/configure.py code
+</code></pre>
+<p><strong>Stock reference</strong></p>
+<pre><code class="language-bash">bash tools/build.sh stock
+</code></pre>
+<p>The stock build is optional for serving. See the <a href="#en/benchmarks/reproduce">benchmark instructions</a> to run a comparison.</p>
+<h3 id="en-overview-serve" data-section="serve"><a href="#en/overview/serve">4. Serve locally</a></h3>
+<p>Use an idle GPU and port 8041. Set <code>MODE</code> to <code>novel</code>, <code>code</code> or <code>dynamic</code>. Stop with Ctrl+C and wait for VRAM to clear before loading a different preset.</p>
+<pre><code class="language-bash">export MODE=dynamic
+(cd &quot;$MAYA_SRC&quot; &amp;&amp; python3 -m serve.server --engine maya \
+  --config &quot;$PROJECT/.local/config/$MODE.json&quot; --host 127.0.0.1 --port 8041)
+</code></pre>
+<p>After the model loads, test the endpoint in another terminal.</p>
+<pre><code class="language-bash">curl --fail --silent --show-error http://127.0.0.1:8041/v1/models
+curl --fail --silent --show-error http://127.0.0.1:8041/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{&quot;model&quot;:&quot;deepseek-v4.1-flash-1214&quot;,&quot;messages&quot;:[{&quot;role&quot;:&quot;user&quot;,&quot;content&quot;:&quot;Write a Python iterator that yields adjacent pairs.&quot;}],&quot;max_tokens&quot;:128,&quot;temperature&quot;:0.2,&quot;top_p&quot;:0.95,&quot;chat_template_kwargs&quot;:{&quot;enable_thinking&quot;:false}}'
+</code></pre>
+<h3 id="en-overview-troubleshoot" data-section="troubleshoot"><a href="#en/overview/troubleshoot">5. Troubleshooting</a></h3>
+<ul>
+<li><strong>Low VRAM</strong> — use a fresh <code>--out</code> directory, lower <code>--context</code> to <code>32768</code> and increase <code>--reserve</code> if necessary.</li>
+<li><strong>Existing config</strong> — the tool preserves different settings. Use matching <code>--out</code> and <code>--config</code> paths for the new configuration.</li>
+<li><strong>Device mismatch</strong> — check the HIP ordinal, <code>GPU_ARCH</code> and rocBLAS support before <a href="#en/amd">rebuilding for another GPU</a>.</li>
+</ul>
+<h2 id="en-overview-license" data-section="license"><a href="#en/overview/license">License and credits</a></h2>
+<p>Original contributions are under the <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/LICENSE">MIT License</a>. Thanks to Project Maya, Strata and their contributors. See the <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/LICENSES/Project-Maya-MIT.txt">upstream MIT notice</a> and <a href="#en/notices">third-party notices</a> for dependencies, weights and tokenizers.</p></article></div>
+</section>
+<section data-page="benchmarks" data-title="Benchmark" hidden>
+
+<div class="layout"><aside><div class="toc"><strong>On this page</strong><a class="level2" href="#en/benchmarks/settings">Reference settings</a><a class="level2" href="#en/benchmarks/cache">Adaptive cache and kernels</a><a class="level2" href="#en/benchmarks/data">Data and calculation</a><a class="level2" href="#en/benchmarks/wall">Throughput including prompt processing</a><a class="level2" href="#en/benchmarks/reproduce">Reproduce</a></div></aside>
+<article><h1>Benchmark</h1>
+<h2 id="en-benchmarks-settings" data-section="settings"><a href="#en/benchmarks/settings">Reference settings</a></h2>
+<p>All builds use the <a href="https://github.com/mw00/project-maya/tree/51748ca0ee993e970e7dd15f06bbac624531e102">same Project Maya 1.2.35 commit</a>, HIP Release options and <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/GGML_REV">ggml dependency</a>. Stock retains upstream acceleration. The gains measure complete configurations. They do not isolate the contribution of an individual kernel.</p>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Stock</th>
+<th>Dynamic</th>
+<th>Static</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Build</td>
+<td><code>stock</code></td>
+<td><code>dynamic</code></td>
+<td><code>service</code></td>
+</tr>
+<tr>
+<td>Patches</td>
+<td>None</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/patches/service.patch">Kernels</a> + <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/patches/dynamic.patch">Cache</a></td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/patches/service.patch">Kernels</a></td>
+</tr>
+<tr>
+<td>Profile</td>
+<td>Shipped seed</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/tools/mixed.py">Mixed calibration</a></td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/profiles/novel.csv">Fiction</a> or <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/profiles/code.csv">code</a></td>
+</tr>
+<tr>
+<td>Cache swaps</td>
+<td>On</td>
+<td>On</td>
+<td>Off</td>
+</tr>
+<tr>
+<td>CPU workers</td>
+<td>Auto (32)</td>
+<td>Auto (32)</td>
+<td>32</td>
+</tr>
+<tr>
+<td>Reserve (MiB)</td>
+<td>3,072</td>
+<td>2,304 + 384</td>
+<td>2,048 + 384</td>
+</tr>
+<tr>
+<td>Step and cumulative</td>
+<td>0.50 / 0.50</td>
+<td>Adaptive</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/profiles/index.json">Presets</a></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Shared settings</strong> One W6800, Maya-M, DSpark XS2 on, 262,144-token ceiling and one request at a time. Each run uses an isolated pack with no personal profile, VRAM history or PCIe timing file. All use the same chat template with thinking disabled. Inputs range from 46 to 107 tokens. Maya’s <code>cold=1</code> reads each prompt from the start. The installer’s speed calibration is skipped.</p>
+<p>Stock timed out in the HC startup check with driver defaults on this host. All measured runs use the same queue limit and SDMA settings from the <a href="https://github.com/mw00/project-maya/blob/51748ca0ee993e970e7dd15f06bbac624531e102/docs/AMD_MAYA.md">Maya AMD guide</a>. Use <code>--driver-defaults</code> to omit the overrides on both engines.</p>
+<p>Fiction uses temperature 0.7, top-p 0.8, top-k 20 and presence penalty 1.5. Code uses 0.2, 0.95, 40 and 0 respectively.</p>
+<h2 id="en-benchmarks-cache" data-section="cache"><a href="#en/benchmarks/cache">Adaptive cache and kernels</a></h2>
+<p>The <code>--mixed</code> configuration stays loaded across 15 fiction requests followed by 15 code requests. The second group inherits the expert cache. Stock starts from its shipped seed in a separate run per task. Each group excludes one warm-up, including the first request after switching. Request order affects cache hits.</p>
+<ol>
+<li><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/tools/mixed.py">Initialization</a> converts per-layer ranks into comparable weights. Both calibration tables contribute equally. The draft blocks have 102, 84 and 40 slots.</li>
+<li><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/patches/dynamic.patch">Runtime</a> examines main-model routing after roughly 6 generated tokens and again at 32 if inconclusive. No task label is passed. Clear fiction and code patterns select 0.42 / 0.36 and 0.56 / 0.51 respectively. Ambiguous requests keep 0.50 / 0.50. Explicit request thresholds take precedence.</li>
+<li>Two background workers bring experts into VRAM. Fiction limits outstanding transfers to 10 and considers replacements every window, giving hot experts priority for 80 windows after switching. Code allows 32 transfers, accelerates promotions for 48 windows after switching and then considers replacements every fourth window. Unclassified requests retain per-window nominations. Each pass rotates the starting layer. Heat updates and completed copies are processed every window.</li>
+</ol>
+<p>These totals span one dynamic process, including two warm-ups, 28 scored requests and 8 follow-up checks. The router selected fiction 18 times and code 20 times with 4 changes. Only the 14 scored requests per workload contribute to speed.</p>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>Scope</th>
+<th style="text-align:right">Markov</th>
+<th style="text-align:right">Verify</th>
+<th style="text-align:right">Joint head</th>
+<th style="text-align:right">NUMA batches</th>
+<th style="text-align:right">Swaps</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Full process</td>
+<td style="text-align:right">6,472</td>
+<td style="text-align:right">2,079</td>
+<td style="text-align:right">1,146</td>
+<td style="text-align:right">99,777</td>
+<td style="text-align:right">9,652</td>
+</tr>
+</tbody>
+</table></div>
+<p>Joint projection runs only for eligible draft lengths, confidence and output formats. The dual-socket path needs compatible thread pools and 1–12 CPU experts per batch. Other batches use Maya’s scheduler.</p>
+<p>Static profiles contain 40 × 384 main counters plus three draft rows with 128 active columns each. <code>configure.py</code> validates the shape and SHA-256 before writing little-endian uint32 values. Both static presets use read-only profiles. The static code preset also enables <code>--repeatable</code> and <code>MAYA_DS4_LAST_WINDOW=1</code>.</p>
+<h2 id="en-benchmarks-data" data-section="data"><a href="#en/benchmarks/data">Data and calculation</a></h2>
+<p>Each workload uses one measured stock reference. The published dynamic comparisons reuse the stock rows from the static benchmark. The summary checks the original CSV hash, stock executable hash, settings and every stock row. Local reproduction runs both stock and the selected preset afresh.</p>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>Task</th>
+<th>Preset</th>
+<th style="text-align:right">Stock tokens / decode s</th>
+<th style="text-align:right">Preset tokens / decode s</th>
+<th style="text-align:right">Identical outputs</th>
+<th>Files</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fiction</td>
+<td><code>dynamic</code></td>
+<td style="text-align:right">1,856 / 74.7486</td>
+<td style="text-align:right">1,856 / 65.7856</td>
+<td style="text-align:right">0 / 14</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/dynamic/novel.csv">CSV</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/dynamic/novel.json">JSON</a></td>
+</tr>
+<tr>
+<td>Fiction</td>
+<td><code>novel</code></td>
+<td style="text-align:right">1,856 / 74.7486</td>
+<td style="text-align:right">1,856 / 60.0436</td>
+<td style="text-align:right">0 / 14</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/novel.csv">CSV</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/novel.json">JSON</a></td>
+</tr>
+<tr>
+<td>Code</td>
+<td><code>dynamic</code></td>
+<td style="text-align:right">2,368 / 74.7247</td>
+<td style="text-align:right">2,368 / 63.8166</td>
+<td style="text-align:right">1 / 14</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/dynamic/code.csv">CSV</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/dynamic/code.json">JSON</a></td>
+</tr>
+<tr>
+<td>Code</td>
+<td><code>code</code></td>
+<td style="text-align:right">2,368 / 74.7247</td>
+<td style="text-align:right">2,368 / 57.0984</td>
+<td style="text-align:right">0 / 14</td>
+<td><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/code.csv">CSV</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/results/code.json">JSON</a></td>
+</tr>
+</tbody>
+</table></div>
+<p><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/benchmarks/novel.json">Fiction prompts</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/benchmarks/code.json">Code prompts</a></p>
+<p>The first <code>warm</code> request per engine is excluded. All seven prompts and two seeds per prompt count. Decode throughput is <code>1000 × Σtokens / Σdecode_ms</code>. Gain is <code>100 × (preset rate / stock rate − 1)%</code> using unrounded values. Local throughput with prompt processing is <code>Σtokens / Σwall_s</code> and excludes model loading, gaps and network latency.</p>
+<p>Token hashes use SHA-256 of little-endian int32 IDs. Output sequences can differ with matching seeds. Short-prompt speed does not measure long-context performance or answer quality. HIP logged a <code>SharedSignalPool</code> warning when each stock process shut down after timing. Both exited with status 0 and released VRAM.</p>
+<h2 id="en-benchmarks-wall" data-section="wall"><a href="#en/benchmarks/wall">Throughput including prompt processing</a></h2>
+<p>The same 14 scored requests per workload are measured in tok/s using local elapsed time including prompt processing and decode. Model loading, gaps and network time are excluded.</p>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>Task</th>
+<th style="text-align:right">Stock</th>
+<th style="text-align:right">Mixed</th>
+<th style="text-align:right">Static</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fiction</td>
+<td style="text-align:right">21.40</td>
+<td style="text-align:right">24.03</td>
+<td style="text-align:right">26.55</td>
+</tr>
+<tr>
+<td>Code</td>
+<td style="text-align:right">25.44</td>
+<td style="text-align:right">28.78</td>
+<td style="text-align:right">31.73</td>
+</tr>
+</tbody>
+</table></div>
+<p>A fixed output limit can cut off a response. Output ID matches report token sequence identity. Evaluate complete responses separately on the target task.</p>
+<h2 id="en-benchmarks-reproduce" data-section="reproduce"><a href="#en/benchmarks/reproduce">Reproduce</a></h2>
+<p>Python 3.10 or later is enough for offline verification.</p>
+<pre><code class="language-bash">sha256sum -c SHA256SUMS
+python3 -B tools/summary.py --dynamic
+python3 -B tools/summary.py
+python3 -B tests/test_benchmark.py
+</code></pre>
+<p>Prepare the <a href="#en/overview/setup">environment</a> and build <code>stock</code> plus your chosen target. Free the GPU before running the commands below. The benchmark leaves services and GPU clocks untouched.</p>
+<p><strong>Mixed workloads</strong></p>
+<pre><code class="language-bash">bash tests/cpu.sh .local/build/dynamic
+.local/build/dynamic/build-wave1030/maya-ds4 --wave-test
+python3 tools/benchmark.py mixed --reserve 2304 --run
+</code></pre>
+<p><code>mixed</code> loads stock twice and the dynamic engine once. The script runs the timed protocol. The individual <code>novel --dynamic</code> and <code>code --dynamic</code> commands use separate starts with the upstream profile. Use <code>mixed</code> above to reproduce the published dynamic setup.</p>
+<p><strong>Static presets</strong></p>
+<pre><code class="language-bash">bash tests/cpu.sh
+.local/build/service/build-wave1030/maya-ds4 --wave-test
+python3 tools/benchmark.py novel --run
+python3 tools/benchmark.py code --run
+</code></pre>
+<p>On W6800 devices with <code>gpu_metrics</code> v1.3, append <code>--w6800-metrics /sys/class/drm/cardN</code> with the actual card number. The reference runs sampled every 140 ms and recorded a median busy memory clock of 1,000 MHz. A single PPT0 event allows one retry after recovery. Repeated warnings, thermal issues, low clocks or low VRAM stop the run. Minimum sampled headroom was 866 MiB for dynamic fiction and 869 MiB for dynamic code. The static runs recorded 473 and 644 MiB respectively. No retries were needed.</p>
+<p>Runs are saved under <code>.local/runs/</code>. Use <code>python3 tools/summary.py novel --dynamic --dir PATH</code> to check a specific dynamic run. Keep <code>.local/</code> private.</p></article></div>
+</section>
+<section data-page="amd" data-title="AMD GPU compatibility" hidden>
+
+<div class="layout"><aside><div class="toc"><strong>On this page</strong><a class="level2" href="#en/amd/probe">A. Identify GPU and check BLAS</a><a class="level2" href="#en/amd/cards">B. Card-specific notes</a><a class="level3" href="#en/amd/w7800">Radeon PRO W7800 · gfx1100</a><a class="level3" href="#en/amd/mi50">Instinct MI50 · gfx906</a><a class="level3" href="#en/amd/xtx">RX 7900 XTX · gfx1100</a><a class="level3" href="#en/amd/other">Other GPUs</a><a class="level2" href="#en/amd/toolchain">C. Build, validate, and serve</a><a class="level2" href="#en/amd/tuning">D. Tuning order</a></div></aside>
+<article><h1>AMD GPU compatibility</h1>
+<p>Cards with 32 GB VRAM can start from the same expert rankings, though each target needs its own build. Only the W6800 has full-model numbers. The rows below are starting points.</p>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>GPU</th>
+<th><code>GPU_ARCH</code></th>
+<th>Wave</th>
+<th>Starting point</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Radeon PRO W6800 32 GB</td>
+<td><code>gfx1030</code></td>
+<td>32</td>
+<td>Reference settings</td>
+<td>Full model</td>
+</tr>
+<tr>
+<td><a href="https://www.amd.com/en/products/graphics/workstations/radeon-pro/w7800.html">Radeon PRO W7800 32 GB</a></td>
+<td><code>gfx1100</code></td>
+<td>32</td>
+<td>Start at 32K, reserve 2,304 MiB mixed or 2,048 MiB static</td>
+<td>Cross-built only</td>
+</tr>
+<tr>
+<td><a href="https://www.amd.com/en/products/specifications/accelerators.html">Instinct MI50 32 GB</a></td>
+<td><code>gfx906</code></td>
+<td>64</td>
+<td>Check BLAS, then stock</td>
+<td>Experimental, cross-built only</td>
+</tr>
+<tr>
+<td>RX 7900 XTX 24 GB</td>
+<td><code>gfx1100</code></td>
+<td>32</td>
+<td>Start at 8K–32K, check residency</td>
+<td>Untested</td>
+</tr>
+<tr>
+<td>Other dGPUs</td>
+<td>Probe</td>
+<td>Query</td>
+<td>Check upstream target lists</td>
+<td>Unverified</td>
+</tr>
+</tbody>
+</table></div>
+<p>See AMD's <a href="https://rocm.docs.amd.com/projects/install-on-linux/en/docs-7.1.1/reference/system-requirements.html">ROCm 7.1.1 Linux matrix</a> and <a href="https://rocm.docs.amd.com/projects/HIP/en/docs-7.1.1/how-to/hip_cpp_language_extensions.html#warpsize">HIP wave-size docs</a>.</p>
+<h2 id="en-amd-probe" data-section="probe"><a href="#en/amd/probe">A. Identify GPU and check BLAS</a></h2>
+<p>Run these commands from the project root on a host with HIP and hipBLAS development packages. Verify the HIP ordinal and PCI address.</p>
+<pre><code class="language-bash">export PROJECT=&quot;$PWD&quot;
+mkdir -p .local
+hipconfig --version
+rocminfo | grep -E 'Name: +gfx|Marketing Name:|Wavefront Size:'
+hipcc -std=c++17 tools/hip_probe.cpp -lhipblas -o .local/hip-probe
+.local/hip-probe
+</code></pre>
+<p>Set <code>GPU_ID</code> and <code>GPU_ARCH</code> (strip suffixes like <code>:xnack-</code>), then run <code>--gemm</code> on an idle GPU.</p>
+<pre><code class="language-bash">export GPU_ID=0
+export GPU_ARCH=gfx1100
+export BUILD_ROOT=&quot;$PROJECT/.local/targets/$GPU_ARCH/build&quot;
+export CFG_DIR=&quot;$PROJECT/.local/targets/$GPU_ARCH/config&quot;
+.local/hip-probe --gemm &quot;$GPU_ID&quot;
+</code></pre>
+<p>When <code>GPU_ARCH</code> is set, the probe checks it against the selected device before GEMM. The optional offline inventory below checks filenames in one specific library directory. Exit 0 means both file sets list the target, 1 means a per-target set lacks it, and 2 means inconclusive or invalid input. A real GEMM remains necessary.</p>
+<pre><code class="language-bash"># Example directory on this Linux host. Select the actual library directory on yours.
+python3 tools/rocblas_check.py /usr/lib/x86_64-linux-gnu/rocblas/5.1.0/library --arch gfx906
+</code></pre>
+<p>Expect <code>SGEMM 128x128 OK</code>. Fix any runtime or device issues before downloading the model.</p>
+<h2 id="en-amd-cards" data-section="cards"><a href="#en/amd/cards">B. Card-specific notes</a></h2>
+<p>Both <code>dynamic</code> and <code>service</code> passed cross-build, target and configuration checks for <code>gfx1100</code> and <code>gfx906</code>. Run full inference on the target machine before deployment.</p>
+<h3 id="en-amd-w7800" data-section="w7800"><a href="#en/amd/w7800">Radeon PRO W7800 · <code>gfx1100</code></a></h3>
+<p>The pinned Maya code includes rocWMMA in the shared build. Keep 32-lane reductions. If the build misses <code>rocwmma/rocwmma.hpp</code> or <code>internal/accessors.hpp</code>, install the <a href="https://rocm.docs.amd.com/projects/rocWMMA/en/docs-7.1.0/install/installation.html">full headers</a> or clone a matching ROCm tag before setup and compilation.</p>
+<pre><code class="language-bash">git clone --depth 1 --branch rocm-7.1.0 https://github.com/ROCm/rocWMMA.git .local/rocWMMA
+INC=&quot;$PROJECT/.local/rocWMMA/library/include&quot;
+test -f &quot;$INC/rocwmma/rocwmma.hpp&quot; &amp;&amp; test -f &quot;$INC/rocwmma/internal/accessors.hpp&quot;
+export ROCWMMA_INCLUDE=&quot;$INC&quot;
+export CPLUS_INCLUDE_PATH=&quot;$INC${CPLUS_INCLUDE_PATH:+:$CPLUS_INCLUDE_PATH}&quot;
+</code></pre>
+<p><code>build.sh</code> checks both headers before creating its build directory and auto-detects the local checkout above. After repairing a header preflight failure, rerun the same command.</p>
+<h3 id="en-amd-mi50" data-section="mi50"><a href="#en/amd/mi50">Instinct MI50 · <code>gfx906</code></a></h3>
+<p>MI50 is end-of-support per <a href="https://rocm.docs.amd.com/en/docs-6.0.0/about/release-notes.html#amd-instinct-mi50-end-of-support-notice">AMD's notice</a>. Our host can compile for <code>gfx906</code> but lacks its rocBLAS device files. The target needs a matching HIP/hipBLAS/rocBLAS stack. On an existing ROCm 6.x setup, <a href="https://github.com/mw00/project-maya/blob/51748ca0ee993e970e7dd15f06bbac624531e102/docs/AMD_MAYA.md">upstream Maya</a> accepts <code>MAYA_HIP_ALLOW_ROCM6=1</code> to bypass the version check (untested here).</p>
+<pre><code class="language-bash">find &quot;${ROCM_ROOT:-/usr}/lib&quot; -ipath '*rocblas*' -iname '*gfx906*' -print | head
+</code></pre>
+<p>Maya’s <a href="https://github.com/mw00/project-maya/blob/51748ca0ee993e970e7dd15f06bbac624531e102/cmake/hip_backend.cmake">hip_backend.cmake</a> sets <code>MAYA_HIP_WAVE64=1</code> for <code>gfx906</code>, and its <a href="https://github.com/mw00/project-maya/blob/51748ca0ee993e970e7dd15f06bbac624531e102/include/maya/hip_compat/intrinsics.hpp">compat header</a> maps each wave64 onto two logical 32-lane groups. Keep the 32-lane indices, masks and shuffle widths, and build for the actual architecture reported by the device.</p>
+<h3 id="en-amd-xtx" data-section="xtx"><a href="#en/amd/xtx">RX 7900 XTX · <code>gfx1100</code></a></h3>
+<p>The XTX shares the W7800 compiler target. Its 24 GB of VRAM holds fewer experts. Start at <code>8192</code> in place of <code>32768</code> below. Check cache hits and free memory before increasing the context.</p>
+<h3 id="en-amd-other" data-section="other"><a href="#en/amd/other">Other GPUs</a></h3>
+<p>Check the target lists in both <code>cmake/hip_backend.cmake</code> and <code>maya.py</code> (the installer can be narrower than CMake), and revalidate profile shapes for other models or quantizations.</p>
+<h2 id="en-amd-toolchain" data-section="toolchain"><a href="#en/amd/toolchain">C. Build, validate, and serve</a></h2>
+<p>Use <a href="#en/overview/setup">README</a> to set <code>PROJECT</code>, <code>MAYA_SRC</code>, <code>MAYA_PACK</code>, <code>GGML_SRC</code>, and the variables from section A (change <code>--gpu 0 --context 262144</code> to <code>--gpu &quot;$GPU_ID&quot; --context 32768</code> on fresh setup). For <code>/opt/rocm</code> toolchains, export these first.</p>
+<pre><code class="language-bash">export ROCM_ROOT=/opt/rocm
+export ROCM_PATH=&quot;$ROCM_ROOT&quot;
+export LLVM_BIN=&quot;$ROCM_ROOT/llvm/bin&quot;
+export CC=&quot;$LLVM_BIN/clang&quot; CXX=&quot;$LLVM_BIN/clang++&quot; HIP_COMPILER=&quot;$LLVM_BIN/clang++&quot;
+export PATH=&quot;$ROCM_ROOT/bin:$LLVM_BIN:$PATH&quot;
+</code></pre>
+<p>Start with stock Maya on the selected device. Run one GPU at a time.</p>
+<pre><code class="language-bash">unset GPU_MAX_HW_QUEUES HSA_ENABLE_SDMA MAYA_WV1030
+bash tools/build.sh stock
+python3 tools/configure.py stock --gpu &quot;$GPU_ID&quot; --context 32768 --driver-defaults --out &quot;$CFG_DIR&quot;
+(cd &quot;$MAYA_SRC&quot; &amp;&amp; python3 -m serve.server --engine maya \
+  --config &quot;$CFG_DIR/stock.json&quot; --host 127.0.0.1 --port 8041)
+</code></pre>
+<p>Send one request, stop the server with Ctrl+C and wait for VRAM to clear. Build the service and check both CMake targets against the probe.</p>
+<pre><code class="language-bash">TARGET=dynamic
+bash tools/build.sh &quot;$TARGET&quot;
+engine=&quot;$BUILD_ROOT/$TARGET/build-wave1030&quot;
+grep -E '^(CMAKE_HIP_ARCHITECTURES|Q4_HIP_ARCHITECTURES):' &quot;$engine/CMakeCache.txt&quot;
+HIP_VISIBLE_DEVICES=&quot;$GPU_ID&quot; &quot;$engine/maya-ds4&quot; --wave-test
+</code></pre>
+<p>Expect <code>WavePass 12 markov, 96 verify+bonus, 648 outputs exact</code>. For <code>invalid device function</code> or <code>no kernel image</code>, check device visibility, build targets and runtime libraries, then rebuild in an empty directory.</p>
+<p>Choose the block matching your build. Use driver defaults and adjust the 16-worker limit for your CPU. The benchmark loads the full model and needs an idle GPU.</p>
+<p><strong>Mixed workloads</strong> · <code>TARGET=dynamic</code></p>
+<pre><code class="language-bash">hw=(--gpu &quot;$GPU_ID&quot; --context 32768 --reserve 2304 --cpu-threads 16 --driver-defaults)
+python3 tools/benchmark.py mixed &quot;${hw[@]}&quot; --run
+python3 tools/configure.py dynamic --mixed &quot;${hw[@]}&quot; --out &quot;$CFG_DIR&quot;
+(cd &quot;$MAYA_SRC&quot; &amp;&amp; python3 -m serve.server --engine maya \
+  --config &quot;$CFG_DIR/dynamic.json&quot; --host 127.0.0.1 --port 8041)
+</code></pre>
+<p><strong>Static workloads</strong> · <code>TARGET=service</code></p>
+<p>For the static presets, run the build and kernel check above with <code>TARGET=service</code>. Choose <code>MODE=novel</code> for fiction or <code>MODE=code</code> for programming.</p>
+<pre><code class="language-bash">MODE=novel
+hw=(--gpu &quot;$GPU_ID&quot; --context 32768 --reserve 2048 --cpu-threads 16 --driver-defaults)
+python3 tools/benchmark.py &quot;$MODE&quot; &quot;${hw[@]}&quot; --run
+python3 tools/configure.py &quot;$MODE&quot; &quot;${hw[@]}&quot; --out &quot;$CFG_DIR&quot;
+(cd &quot;$MAYA_SRC&quot; &amp;&amp; python3 -m serve.server --engine maya \
+  --config &quot;$CFG_DIR/$MODE.json&quot; --host 127.0.0.1 --port 8041)
+</code></pre>
+<p>The benchmark applies <code>--gpu</code>, <code>--context</code> and <code>--driver-defaults</code> to both engines. Other tuning applies only to the service. Stock keeps Maya’s 3,072 MiB discrete GPU reserve. Use a new config directory for each set of parameters.</p>
+<h2 id="en-amd-tuning" data-section="tuning"><a href="#en/amd/tuning">D. Tuning order</a></h2>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Suggested check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Low VRAM</td>
+<td>Try an 8K context, then more reserve.</td>
+</tr>
+<tr>
+<td>Spare VRAM</td>
+<td>Increase the context in steps and test long inputs.</td>
+</tr>
+<tr>
+<td>Slow drafting</td>
+<td>For static presets, adjust one block at a time with <code>--draft-vram</code>. Mixed mode fixes its slot counts.</td>
+</tr>
+<tr>
+<td>CPU stalls</td>
+<td>Try 16, 24 or 32 threads within the physical core count.</td>
+</tr>
+<tr>
+<td>Unexpected speed</td>
+<td>Check loaded clocks, residency and driver logs. Clock and display settings are device specific.</td>
+</tr>
+</tbody>
+</table></div></article></div>
+</section>
+<section data-page="release" data-title="DeepSeek V4.1 Flash Inference on AMD GPUs · v1.0.0 Release Notes" hidden>
+
+<div class="layout"><aside><div class="toc"><strong>Related guides</strong><a href="#en/overview">Overview</a><a href="#en/benchmarks">Benchmarks</a><a href="#en/amd">AMD GPUs</a><a href="#en/notices">Notices</a></div></aside>
+<article><h1>DeepSeek V4.1 Flash Inference on AMD GPUs · v1.0.0 Release Notes</h1>
+<p><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/tag/v1.0.0">Downloads and checksums</a> · <a href="throughput.svg">Performance chart</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/LICENSE">MIT license</a></p>
+<p>This project accelerates DeepSeek V4.1 Flash inference on AMD GPUs with Project Maya and DSpark. We ran DeepSeek V4.1 Flash 1214 <code>Maya-M-IQ3_XXS</code> with DSpark XS2 on a single 32 GiB Radeon PRO W6800, two Xeon E5-2698B v3 CPUs and 247 GiB of system memory.</p>
+<p>Use <code>dynamic --mixed</code> for a single service that adjusts the expert cache and draft verification thresholds from observed routing. It switches between fiction and code without reloading the model. The <code>novel</code> and <code>code</code> presets keep a fixed set of frequently used experts in VRAM for dedicated workloads.</p>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>Decode throughput (tok/s)</th>
+<th style="text-align:right">Stock Maya 1.2.35</th>
+<th style="text-align:right">Mixed</th>
+<th style="text-align:right">Static</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fiction</td>
+<td style="text-align:right">24.83</td>
+<td style="text-align:right"><strong>28.21</strong> (+13.62%)</td>
+<td style="text-align:right"><strong>30.91</strong> (+24.49%)</td>
+</tr>
+<tr>
+<td>Code</td>
+<td style="text-align:right">31.69</td>
+<td style="text-align:right"><strong>37.11</strong> (+17.09%)</td>
+<td style="text-align:right"><strong>41.47</strong> (+30.87%)</td>
+</tr>
+</tbody>
+</table></div>
+<p>All gains use unmodified upstream Maya with its native acceleration as the baseline. Each workload has seven prompts and two seeds per prompt. Rates use total generated tokens divided by total decode time, excluding loading, warm-up and prompt processing. The mixed run went from fiction to code without resetting its cache. Stock and static runs loaded separately per workload. These short-prompt results do not establish long-context speed or output quality.</p>
+<p>Start with the <a href="#en/overview">setup guide</a>, <a href="#en/benchmarks">benchmark protocol</a> or <a href="#en/amd">AMD GPU guide</a>. Only the W6800 has full-model results. The <code>gfx1100</code> and <code>gfx906</code> builds for W7800 and MI50 passed cross-build and configuration checks.</p>
+<p>Our contributions are MIT-licensed. Thanks to Project Maya, Strata and their contributors. The archive includes patches, expert profiles, tools, tests and per-request timings. Obtain the model weights and runtime separately.</p></article></div>
+</section>
+<section data-page="notices" data-title="Third-party notices" hidden>
+
+<div class="layout"><aside><div class="toc"><strong>On this page</strong><a class="level2" href="#en/notices/included">Included material</a><a class="level2" href="#en/notices/dependencies">External dependencies</a></div></aside>
+<article><h1>Third-party notices</h1>
+<p>New work in this repository is distributed under the <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/LICENSE">MIT License</a>. The following list distinguishes included material from external dependencies. This is an independent project.</p>
+<h2 id="en-notices-included" data-section="included"><a href="#en/notices/included">Included material</a></h2>
+<p><a href="https://github.com/mw00/project-maya">Project Maya</a> 1.2.35 · Git <code>51748ca0ee993e970e7dd15f06bbac624531e102</code></p>
+<p>Both patches include context and modifications from the upstream DS4 and shared sampler sources. The static profiles are derived from routing calibration and partially informed by Maya’s initial expert counts.</p>
+<ul>
+<li>Files modified under <code>src/ds4/</code> include <code>ds4_main.cpp</code>, <code>ds4_model.cu</code>, <code>ds4_model.hpp</code>, <code>ds4_kernels.cu</code>, <code>ds4_gguf_cpu.hpp</code> and <code>ds4_iq_cpu.cpp</code>.</li>
+<li>New files under <code>src/ds4/</code> are <code>wv1030.h</code>, <code>ds4_hsw_duo.hpp</code> and <code>ds4_hsw_q8.hpp</code>.</li>
+<li>The shared sampler changes are in <code>src/kernels/cuda/sampler.cu</code>.</li>
+</ul>
+<p>The <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/LICENSES/Project-Maya-MIT.txt">original MIT notice</a> is included verbatim.</p>
+<p>Copyright (c) 2026 Peasant Smith and the Project Maya contributors<br>
+Copyright (c) 2026 Niko1221 and the Strata contributors</p>
+<h2 id="en-notices-dependencies" data-section="dependencies"><a href="#en/notices/dependencies">External dependencies</a></h2>
+<div class="table-wrap" tabindex="0"><table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Scope</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/mw00/project-maya/blob/51748ca0ee993e970e7dd15f06bbac624531e102/LICENSES.md">Maya licensing map</a></td>
+<td>The scope here is DS4 and the shared sampler. Other Maya engines have their own terms.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ggml-org/llama.cpp">ggml from llama.cpp</a></td>
+<td>Build dependency at the <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/GGML_REV">pinned revision</a>. Inference runs through Maya’s DS4 engine.</td>
+</tr>
+<tr>
+<td><a href="https://huggingface.co/peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF">DeepSeek V4.1 Flash 1214 Maya-M</a> and DSpark XS2</td>
+<td>Obtain weights, tokenizer and model files separately under their respective terms.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ROCm/ROCm">ROCm</a>, LLVM, CMake, Ninja, Python and Maya runtime packages</td>
+<td>Build and runtime dependencies are external.</td>
+</tr>
+</tbody>
+</table></div>
+<p>This source archive contains no upstream source tree, executable engine or model weights. The repository license applies only to material licensed here. If you distribute binaries, review the licenses and notices for the files you actually link and ship.</p></article></div>
+</section>
+</main>
+<footer><span>DeepSeek V4.1 Flash AMD &nbsp; · &nbsp; v1.0.0</span>
+  <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/LICENSE">MIT</a><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD">GitHub ↗</a><a href="#zh/overview" id="back">回到顶部 ↑</a>
+</footer>
+</body>
+</html>

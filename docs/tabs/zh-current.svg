@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="38" viewBox="0 0 124 38" role="img" aria-label="简体中文">
+  <title>简体中文</title>
+  <path fill="#142338" d="M0 38V8Q0 0 8 0H116Q124 0 124 8V38Z"/>
+  <path fill="#43D6BD" d="M0 35H124V38H0Z"/>
+  <text x="62" y="24" fill="#FFFFFF" font-family="system-ui,Segoe UI,Helvetica,Arial,PingFang SC,Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="15" font-weight="700" text-anchor="middle">简体中文</text>
+</svg>

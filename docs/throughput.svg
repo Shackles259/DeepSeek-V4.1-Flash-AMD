@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 904" width="1440" height="904" role="img" aria-labelledby="title desc">
-<title id="title">W6800 DSpark · 解码速度 / Decode throughput</title>
+<title id="title">DeepSeek V4.1 Flash · AMD · 解码速度 / Decode throughput</title>
 <desc id="desc">DeepSeek V4.1 Flash 1214 Maya-M-IQ3_XXS. Routed experts use IQ3_XXS for W2 and IQ2_XXS for W1 and W3. Dense weights use Q8_0 and Engram tables use Q6_K. Tokens per second for stock Maya, mixed and static. Fiction 24.83, 28.21, 30.91. Code 31.69, 37.11, 41.47. Gains use stock Maya 1.2.35 as the reference. All runs use DSpark XS2.</desc>
 <rect x="0" y="0" width="1440" height="904" rx="0" fill="#101A2A" />
 <path fill="#91A5C3" d="M 63 87 l 16 -37 h 11 l -16 37 Z"/>
 <path fill="#53E1CC" d="M 79 87 l 16 -37 h 11 l -16 37 Z"/>
 <path fill="#B9ABFF" d="M 95 87 l 16 -37 h 11 l -16 37 Z"/>
-<text x="144" y="89" font-size="53" fill="#F5F8FC" font-weight="700" text-anchor="start" font-family="Noto Sans,Arial,Noto Sans CJK SC,Microsoft YaHei,PingFang SC,sans-serif" letter-spacing="0">W6800 DSpark</text>
+<text x="144" y="89" font-size="41" fill="#F5F8FC" font-weight="700" text-anchor="start" font-family="Noto Sans,Arial,Noto Sans CJK SC,Microsoft YaHei,PingFang SC,sans-serif" letter-spacing="0">DeepSeek V4.1 Flash · AMD</text>
 <text x="1376" y="56" font-size="26" fill="#F5F8FC" font-weight="600" text-anchor="end" font-family="Noto Sans,Arial,Noto Sans CJK SC,Microsoft YaHei,PingFang SC,sans-serif" letter-spacing="0">DeepSeek V4.1 Flash 1214  /  Maya-M-IQ3_XXS</text>
 <text x="1376" y="97" font-size="21" fill="#AAEAE4" font-weight="500" text-anchor="end" font-family="Noto Sans,Arial,Noto Sans CJK SC,Microsoft YaHei,PingFang SC,sans-serif" letter-spacing="0">Experts  IQ3_XXS + IQ2_XXS   ·   Dense  Q8_0   ·   Engram  Q6_K</text>
 <text x="1376" y="138" font-size="21" fill="#A6B6CD" font-weight="400" text-anchor="end" font-family="Noto Sans,Arial,Noto Sans CJK SC,Microsoft YaHei,PingFang SC,sans-serif" letter-spacing="0">Radeon PRO W6800 32 GiB   ·   2 × Xeon E5-2698B v3</text>

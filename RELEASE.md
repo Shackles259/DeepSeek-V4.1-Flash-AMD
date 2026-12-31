@@ -2,7 +2,7 @@
 
 [![简体中文](docs/tabs/zh-current.svg)](RELEASE.md) [![English](docs/tabs/en.svg)](RELEASE.en.md)
 
-[**在线文档 · 同页切换语言 ↗**](https://shackles259.github.io/DeepSeek-V4.1-Flash-AMD/#zh/release) · [下载与校验](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/tag/v1.0.0) · [高清性能图](docs/throughput.svg) · [MIT 许可证](LICENSE)
+[**在线文档 · 同页切换语言 ↗**](https://shackles259.github.io/DeepSeek-V4.1-Flash-AMD/#zh/release) · [下载 ZIP](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/DeepSeek-V4.1-Flash-AMD-MIT.zip) · [SHA-256](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/SHA256SUMS) · [发布页](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/tag/v1.0.0) · [高清性能图](docs/throughput.svg) · [MIT 许可证](LICENSE)
 
 本项目基于 Project Maya 和 DSpark，为 AMD GPU 优化 DeepSeek V4.1 Flash 推理。在一张 32 GiB Radeon PRO W6800、双路 Xeon E5-2698B v3 和 247 GiB 系统内存上，我们实测了 DeepSeek V4.1 Flash 1214 `Maya-M-IQ3_XXS` 与 DSpark XS2。
 

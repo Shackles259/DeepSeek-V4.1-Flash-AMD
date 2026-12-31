@@ -55,7 +55,7 @@ Full-model measurements cover the W6800. For W7800, MI50 32 GB, 7900 XTX and oth
 
 ### 1. Check the package
 
-After cloning or extracting the archive, open the project root containing `MAYA_REV` and `tools/`. Verify the files and recompute the published results with Python 3.10+ and `sha256sum`. Running inference additionally requires the Maya environment, model weights, host memory and HIP toolchain.
+Download the [release ZIP](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/DeepSeek-V4.1-Flash-AMD-MIT.zip) and its [SHA-256 manifest](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/SHA256SUMS), or clone the repository. After cloning or extracting the archive, open the project root containing `MAYA_REV` and `tools/`. Verify the files and recompute the published results with Python 3.10+ and `sha256sum`. Running inference additionally requires the Maya environment, model weights, host memory and HIP toolchain.
 
 ```bash
 sha256sum -c SHA256SUMS

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Compare an unmodified Project Maya build with one DeepSeek V4.1 Flash AMD preset."""
+"""Compare an unmodified Project Maya build with one DeepSeek-V4.1-Flash-AMD preset."""
 import argparse
 import csv
 import hashlib
@@ -18,6 +18,8 @@ import time
 
 from configure import ARCH, BUILD, MODES, ROOT, hardware_args, hardware_options, local_paths, make, require
 from w6800_metrics import Capture, check_health, read_device, retry_ppt, settle, wait_ready
+
+PROJECT_NAME = 'DeepSeek-V4.1-Flash-AMD'
 
 
 def digest(ids):
@@ -165,10 +167,10 @@ def run_arm(kind, mode, prepared, out, opts, card=None):
         require(engine.max_context == opts['context'], 'Unexpected context limit')
         contents = log.read_text(errors='replace')
         if mode != 'stock':
-            require('W6800 DSpark profile ' + MODES[mode]['MAYA_WV1030'] + ' active' in contents,
+            require(PROJECT_NAME + ' profile ' + MODES[mode]['MAYA_WV1030'] + ' active' in contents,
                     'Inactive preset')
         else:
-            require('W6800 DSpark profile' not in contents, 'Patched reference engine')
+            require(PROJECT_NAME + ' profile' not in contents, 'Patched reference engine')
         print('Loaded', mode, round(time.monotonic() - start, 1), 's', flush=True)
         engine.sampling_keys = lambda p: api.StrataEngine.sampling_keys(p) + ' cold=1'
         retries = 0
@@ -194,7 +196,7 @@ def run_arm(kind, mode, prepared, out, opts, card=None):
 def dynamic_activity(folder):
     """Read aggregate dispatch counters after the model has shut down."""
     log = (folder / 'dynamic.log').read_text(errors='replace')
-    counts = re.findall(r'^W6800 dynamic markov=(\d+) verify=(\d+) joint_head=(\d+) '
+    counts = re.findall(rf'^{re.escape(PROJECT_NAME)} dynamic markov=(\d+) verify=(\d+) joint_head=(\d+) '
                         r'dual_batches=(\d+) swaps=(\d+)$', log, re.M)
     require(len(counts) == 1, 'Missing or ambiguous dynamic dispatch summary')
     counters = dict(zip(('markov', 'verify', 'joint_head', 'dual_batches', 'swaps'),
@@ -249,7 +251,7 @@ def save_mixed(kind, out, index, stock, candidate, configs, hashes, opts, extra=
     require(Path(configs[1]['env']['MAYA_WV_PRIORS']).read_bytes() == prior and
             all(configs[1]['env'][k] == v for k, v in SETTINGS.items()), 'Mixed configuration differs')
     log = (path / 'dynamic.log').read_text(errors='replace')
-    counts = re.findall(r'^W6800 routes fiction=(\d+) code=(\d+) transitions=(\d+)$', log, re.M)
+    counts = re.findall(rf'^{re.escape(PROJECT_NAME)} routes fiction=(\d+) code=(\d+) transitions=(\d+)$', log, re.M)
     require(len(counts) == 1 and 'WaveFail' not in log and 'failed move discarded' not in log,
             'Missing or invalid route checks')
     require(len(candidate) == 30 and kind == ('novel', 'code')[index], 'Unexpected workload order')

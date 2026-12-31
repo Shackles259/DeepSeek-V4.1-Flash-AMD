@@ -2,7 +2,7 @@
 
 [![简体中文](docs/tabs/zh.svg)](RELEASE.md) [![English](docs/tabs/en-current.svg)](RELEASE.en.md)
 
-[**Online docs · Switch languages in place ↗**](https://shackles259.github.io/DeepSeek-V4.1-Flash-AMD/#en/release) · [Downloads and checksums](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/tag/v1.0.0) · [Performance chart](docs/throughput.svg) · [MIT license](LICENSE)
+[**Online docs · Switch languages in place ↗**](https://shackles259.github.io/DeepSeek-V4.1-Flash-AMD/#en/release) · [Download ZIP](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/DeepSeek-V4.1-Flash-AMD-MIT.zip) · [SHA-256](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/SHA256SUMS) · [Release page](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/tag/v1.0.0) · [Performance chart](docs/throughput.svg) · [MIT license](LICENSE)
 
 This project accelerates DeepSeek V4.1 Flash inference on AMD GPUs with Project Maya and DSpark. We ran DeepSeek V4.1 Flash 1214 `Maya-M-IQ3_XXS` with DSpark XS2 on a single 32 GiB Radeon PRO W6800, two Xeon E5-2698B v3 CPUs and 247 GiB of system memory.
 

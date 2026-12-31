@@ -1,4 +1,4 @@
-Subject: [PATCH] W6800 DSpark (service) on Project Maya 51748ca0ee993e970e7dd15f06bbac624531e102
+Subject: [PATCH] DeepSeek-V4.1-Flash-AMD (service) on Project Maya 51748ca0ee993e970e7dd15f06bbac624531e102
 
 Local modifications: gfx1030 Markov selection, verification.
 Includes the conditional multi-row output projection.
@@ -430,10 +430,10 @@ diff --git a/src/ds4/ds4_main.cpp b/src/ds4/ds4_main.cpp
            Lookup* lk, DraftCost* dc, bool repeatable = false) {
 +    const int wave = wv_mode();
 +    if (wave < 0 || (wave && (m.seq_count() != 1 || !m.wave_mode(wave)))) {
-+        std::fprintf(stderr, "Unsupported W6800 profile or engine configuration\n");
++        std::fprintf(stderr, "Unsupported DeepSeek-V4.1-Flash-AMD profile or engine configuration\n");
 +        return 72;
 +    }
-+    if (wave) std::fprintf(stderr, "W6800 DSpark profile %d active\n", wave);
++    if (wave) std::fprintf(stderr, "DeepSeek-V4.1-Flash-AMD profile %d active\n", wave);
      const maya::ds4::Stats s_serve0 = m.stats();   // (DS4_PROF: the whole serve's windows, the shutdown line)
      std::vector<int> eos = parse_ids(eos_list);
      // (MAYA_MIXED_FRONT: the first layers here, the rest in a second engine - pictures and log-probabilities are not

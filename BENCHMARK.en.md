@@ -59,6 +59,8 @@ The first `warm` request per engine is excluded. All seven prompts and two seeds
 
 Token hashes use SHA-256 of little-endian int32 IDs. Output sequences can differ with matching seeds. Short-prompt speed does not measure long-context performance or answer quality. HIP logged a `SharedSignalPool` warning when each stock process shut down after timing. Both exited with status 0 and released VRAM.
 
+The `patch_sha256` and `dynamic_patch_sha256` fields identify the distributed patches. The corresponding `measured_*` fields identify the patches used for the measured binaries. Only patch titles and diagnostic text changed. The binary hashes and per-request timings come from the original runs.
+
 <a id="wall"></a>
 
 ## Throughput including prompt processing

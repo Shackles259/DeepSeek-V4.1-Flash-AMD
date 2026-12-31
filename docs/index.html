@@ -125,7 +125,7 @@
 <p>实测版本为 <code>Maya-M-IQ3_XXS</code>。路由专家的 W2 使用 <code>IQ3_XXS</code>，W1 和 W3 使用 <code>IQ2_XXS</code>。稠密权重使用 <code>Q8_0</code>，Engram 表使用 <code>Q6_K</code>。</p>
 <p>完整模型仅在 W6800 上实测。W7800、MI50 32 GB、7900 XTX 等设备请先看<a href="#zh/amd">架构、依赖与调参</a>。</p>
 <h3 id="zh-overview-verify" data-section="verify"><a href="#zh/overview/verify">1. 核对发布包</a></h3>
-<p>解压或克隆后进入包含 <code>MAYA_REV</code> 和 <code>tools/</code> 的项目根目录。校验文件和复算数据只需 Python 3.10+ 和 <code>sha256sum</code>。运行推理另需完整的 Maya 环境、模型权重、CPU 内存和 HIP 工具链。</p>
+<p>下载<a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/DeepSeek-V4.1-Flash-AMD-MIT.zip">发布包</a>和 <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/SHA256SUMS">SHA-256 校验清单</a>，也可直接克隆仓库。解压或克隆后进入包含 <code>MAYA_REV</code> 和 <code>tools/</code> 的项目根目录。校验文件和复算数据只需 Python 3.10+ 和 <code>sha256sum</code>。运行推理另需完整的 Maya 环境、模型权重、CPU 内存和 HIP 工具链。</p>
 <pre><code class="language-bash">sha256sum -c SHA256SUMS
 python3 -B tools/summary.py --dynamic
 python3 -B tools/summary.py
@@ -332,6 +332,7 @@ curl --fail --silent --show-error http://127.0.0.1:8041/v1/chat/completions \
 <p><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/benchmarks/novel.json">小说题集</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/benchmarks/code.json">代码题集</a></p>
 <p>每个引擎排除首条 <code>warm</code> 预热，计入 7 题 × 2 个种子的全部正式请求。解码速度为 <code>1000 × Σtokens / Σdecode_ms</code>，增幅为 <code>100 × (实测速度 / 原版速度 − 1)%</code>，按未舍入数据计算。包含提示处理的本地吞吐为 <code>Σtokens / Σwall_s</code>，不含模型装载、请求间隔或网络耗时。</p>
 <p>输入和输出摘要使用小端 int32 token 序列的 SHA-256。相同种子仍可能产生不同文本。短提示的生成速度不能代表长上下文表现或输出质量。原版在两组计时结束后退出时报告了 HIP <code>SharedSignalPool</code> 警告，两次退出码均为 0，显存已释放。</p>
+<p><code>patch_sha256</code> 和 <code>dynamic_patch_sha256</code> 对应发布包内的补丁。带 <code>measured_</code> 前缀的对应字段记录实测时使用的补丁哈希。补丁仅改了标题和诊断文字，二进制哈希与逐题计时均来自原始实测。</p>
 <h2 id="zh-benchmarks-wall" data-section="wall"><a href="#zh/benchmarks/wall">含提示处理的吞吐</a></h2>
 <p>按相同的 14 条计分请求计算，每行单位为 tok/s。这里只计本地请求用时，包括读取提示和解码，排除模型加载、请求间隔和网络传输。</p>
 <div class="table-wrap" tabindex="0"><table>
@@ -554,7 +555,7 @@ python3 tools/configure.py &quot;$MODE&quot; &quot;${hw[@]}&quot; --out &quot;$C
 
 <div class="layout"><aside><div class="toc"><strong>相关文档</strong><a href="#zh/overview">概览</a><a href="#zh/benchmarks">基准测试</a><a href="#zh/amd">显卡适配</a><a href="#zh/notices">第三方声明</a></div></aside>
 <article><h1>DeepSeek V4.1 Flash 推理加速 · AMD GPU · v1.0.0 发布说明</h1>
-<p><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/tag/v1.0.0">下载与校验</a> · <a href="throughput.svg">高清性能图</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/LICENSE">MIT 许可证</a></p>
+<p><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/DeepSeek-V4.1-Flash-AMD-MIT.zip">下载 ZIP</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/SHA256SUMS">SHA-256</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/tag/v1.0.0">发布页</a> · <a href="throughput.svg">高清性能图</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/LICENSE">MIT 许可证</a></p>
 <p>本项目基于 Project Maya 和 DSpark，为 AMD GPU 优化 DeepSeek V4.1 Flash 推理。在一张 32 GiB Radeon PRO W6800、双路 Xeon E5-2698B v3 和 247 GiB 系统内存上，我们实测了 DeepSeek V4.1 Flash 1214 <code>Maya-M-IQ3_XXS</code> 与 DSpark XS2。</p>
 <p>日常混合使用选 <code>dynamic --mixed</code>。服务根据实际专家路由调整显存缓存和草稿验证阈值，小说与代码之间切换无需重载。固定用途可选 <code>novel</code> 或 <code>code</code>，将对应的高频专家保留在显存里。</p>
 <div class="table-wrap" tabindex="0"><table>
@@ -727,7 +728,7 @@ Copyright (c) 2026 Niko1221 and the Strata contributors</p>
 <p>The benchmark uses <code>Maya-M-IQ3_XXS</code>. Routed experts use <code>IQ3_XXS</code> for W2 and <code>IQ2_XXS</code> for W1 and W3. Dense weights use <code>Q8_0</code> and Engram tables use <code>Q6_K</code>.</p>
 <p>Full-model measurements cover the W6800. For W7800, MI50 32 GB, 7900 XTX and other cards, start with the <a href="#en/amd">AMD guide</a>.</p>
 <h3 id="en-overview-verify" data-section="verify"><a href="#en/overview/verify">1. Check the package</a></h3>
-<p>After cloning or extracting the archive, open the project root containing <code>MAYA_REV</code> and <code>tools/</code>. Verify the files and recompute the published results with Python 3.10+ and <code>sha256sum</code>. Running inference additionally requires the Maya environment, model weights, host memory and HIP toolchain.</p>
+<p>Download the <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/DeepSeek-V4.1-Flash-AMD-MIT.zip">release ZIP</a> and its <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/SHA256SUMS">SHA-256 manifest</a>, or clone the repository. After cloning or extracting the archive, open the project root containing <code>MAYA_REV</code> and <code>tools/</code>. Verify the files and recompute the published results with Python 3.10+ and <code>sha256sum</code>. Running inference additionally requires the Maya environment, model weights, host memory and HIP toolchain.</p>
 <pre><code class="language-bash">sha256sum -c SHA256SUMS
 python3 -B tools/summary.py --dynamic
 python3 -B tools/summary.py
@@ -934,6 +935,7 @@ curl --fail --silent --show-error http://127.0.0.1:8041/v1/chat/completions \
 <p><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/benchmarks/novel.json">Fiction prompts</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/benchmarks/code.json">Code prompts</a></p>
 <p>The first <code>warm</code> request per engine is excluded. All seven prompts and two seeds per prompt count. Decode throughput is <code>1000 × Σtokens / Σdecode_ms</code>. Gain is <code>100 × (preset rate / stock rate − 1)%</code> using unrounded values. Local throughput with prompt processing is <code>Σtokens / Σwall_s</code> and excludes model loading, gaps and network latency.</p>
 <p>Token hashes use SHA-256 of little-endian int32 IDs. Output sequences can differ with matching seeds. Short-prompt speed does not measure long-context performance or answer quality. HIP logged a <code>SharedSignalPool</code> warning when each stock process shut down after timing. Both exited with status 0 and released VRAM.</p>
+<p>The <code>patch_sha256</code> and <code>dynamic_patch_sha256</code> fields identify the distributed patches. The corresponding <code>measured_*</code> fields identify the patches used for the measured binaries. Only patch titles and diagnostic text changed. The binary hashes and per-request timings come from the original runs.</p>
 <h2 id="en-benchmarks-wall" data-section="wall"><a href="#en/benchmarks/wall">Throughput including prompt processing</a></h2>
 <p>The same 14 scored requests per workload are measured in tok/s using local elapsed time including prompt processing and decode. Model loading, gaps and network time are excluded.</p>
 <div class="table-wrap" tabindex="0"><table>
@@ -1156,7 +1158,7 @@ python3 tools/configure.py &quot;$MODE&quot; &quot;${hw[@]}&quot; --out &quot;$C
 
 <div class="layout"><aside><div class="toc"><strong>Related guides</strong><a href="#en/overview">Overview</a><a href="#en/benchmarks">Benchmarks</a><a href="#en/amd">AMD GPUs</a><a href="#en/notices">Notices</a></div></aside>
 <article><h1>DeepSeek V4.1 Flash Inference on AMD GPUs · v1.0.0 Release Notes</h1>
-<p><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/tag/v1.0.0">Downloads and checksums</a> · <a href="throughput.svg">Performance chart</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/LICENSE">MIT license</a></p>
+<p><a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/DeepSeek-V4.1-Flash-AMD-MIT.zip">Download ZIP</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/SHA256SUMS">SHA-256</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/tag/v1.0.0">Release page</a> · <a href="throughput.svg">Performance chart</a> · <a href="https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/blob/main/LICENSE">MIT license</a></p>
 <p>This project accelerates DeepSeek V4.1 Flash inference on AMD GPUs with Project Maya and DSpark. We ran DeepSeek V4.1 Flash 1214 <code>Maya-M-IQ3_XXS</code> with DSpark XS2 on a single 32 GiB Radeon PRO W6800, two Xeon E5-2698B v3 CPUs and 247 GiB of system memory.</p>
 <p>Use <code>dynamic --mixed</code> for a single service that adjusts the expert cache and draft verification thresholds from observed routing. It switches between fiction and code without reloading the model. The <code>novel</code> and <code>code</code> presets keep a fixed set of frequently used experts in VRAM for dedicated workloads.</p>
 <div class="table-wrap" tabindex="0"><table>

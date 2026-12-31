@@ -1,4 +1,4 @@
-Subject: [PATCH] W6800 DSpark (dynamic) on Project Maya 51748ca0ee993e970e7dd15f06bbac624531e102
+Subject: [PATCH] DeepSeek-V4.1-Flash-AMD (dynamic) on Project Maya 51748ca0ee993e970e7dd15f06bbac624531e102
 
 Enable the shared kernels alongside the native, writable expert cache.
 Apply after service.patch on the pinned source.
@@ -85,9 +85,9 @@ diff --git a/src/ds4/ds4_model.cu b/src/ds4/ds4_model.cu
          if (ram_th.joinable()) ram_th.join();
 +        if (wave_flags & 16) {
 +            if (!wave_priors.empty())
-+                std::fprintf(stderr, "W6800 routes fiction=%u code=%u transitions=%u\n",
++                std::fprintf(stderr, "DeepSeek-V4.1-Flash-AMD routes fiction=%u code=%u transitions=%u\n",
 +                             wave_a, wave_b, wave_flips);
-+            std::fprintf(stderr, "W6800 dynamic markov=%llu verify=%llu joint_head=%llu dual_batches=%llu swaps=%lld\n",
++            std::fprintf(stderr, "DeepSeek-V4.1-Flash-AMD dynamic markov=%llu verify=%llu joint_head=%llu dual_batches=%llu swaps=%lld\n",
 +                         wave_markov_calls.load(), wave_verify_calls.load(), wave_joint_heads.load(),
 +                         wave_dual_batches.load(), (long long) st.swaps);
 +        }

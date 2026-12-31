@@ -55,7 +55,7 @@
 
 ### 1. 核对发布包
 
-解压或克隆后进入包含 `MAYA_REV` 和 `tools/` 的项目根目录。校验文件和复算数据只需 Python 3.10+ 和 `sha256sum`。运行推理另需完整的 Maya 环境、模型权重、CPU 内存和 HIP 工具链。
+下载[发布包](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/DeepSeek-V4.1-Flash-AMD-MIT.zip)和 [SHA-256 校验清单](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/SHA256SUMS)，也可直接克隆仓库。解压或克隆后进入包含 `MAYA_REV` 和 `tools/` 的项目根目录。校验文件和复算数据只需 Python 3.10+ 和 `sha256sum`。运行推理另需完整的 Maya 环境、模型权重、CPU 内存和 HIP 工具链。
 
 ```bash
 sha256sum -c SHA256SUMS

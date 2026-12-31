@@ -1,7 +1,8 @@
 {
   "architecture": "gfx1030",
   "maya": "51748ca0ee993e970e7dd15f06bbac624531e102",
-  "patch_sha256": "cafb087002401b54a5c96ea49859c4e336b56241862d2d9396671a4a2aaa279e",
+  "patch_sha256": "f54a275fd06b85914ab582e8b536ea35136f0d9d9b4421e4e7c4e669b01325b1",
+  "measured_patch_sha256": "cafb087002401b54a5c96ea49859c4e336b56241862d2d9396671a4a2aaa279e",
   "binary_sha256": {
     "stock": "310031b5705023c87fd9da9a13f2f7e0fc812a339e6a20d0e019274dbcb4512b",
     "dynamic": "cb1e13e8b0cd37739b385f6af75e60d9f2dc6e50c1217514decf969e005eb48a"
@@ -21,7 +22,8 @@
   "seed_sha256": "44fb8ea94ba449b1eb2218e867453ff432613ac7fa285ba7087bd683296c97e2",
   "preset": "dynamic",
   "schedule_sha256": "5d2b21e6b93c95264a9cbca0c27235cc26a4aa882972d6c2b8a1729ad5a577f4",
-  "dynamic_patch_sha256": "5eb419b1196bec7116923cc2a4c85cbc47732cf0832fc9228adf3fba1bb594e2",
+  "dynamic_patch_sha256": "41be466d0b69fbeeae6bdaca196d64b88c88954d77f9bb647fb09e35419a0e27",
+  "measured_dynamic_patch_sha256": "5eb419b1196bec7116923cc2a4c85cbc47732cf0832fc9228adf3fba1bb594e2",
   "activity": {
     "markov": 6472,
     "verify": 2079,

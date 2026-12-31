@@ -67,6 +67,10 @@ article h3 { font-size:20px; margin:30px 0 16px }
 article p,article ul,article ol { margin:16px 0 }
 article ul,article ol { padding-left:24px }
 article li { margin-bottom:10px; padding-left:4px }
+article details { margin:20px 0; padding:0 18px; border:1px solid var(--line); border-radius:9px }
+article summary { cursor:pointer; color:var(--accent); padding:14px 0 }
+article details[open] summary { border-bottom:1px solid var(--line) }
+article summary strong { color:inherit }
 article strong { color:var(--ink) }
 code { font: .88em/1.55 var(--mono); background:#eff3f7; color:#20384f; border-radius:4px; padding:.14em .31em }
 .table-wrap { margin:23px 0; overflow:auto; border-radius:9px; border:1px solid var(--line) }

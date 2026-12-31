@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="136" height="40" viewBox="0 0 136 40" role="img" aria-label="在线文档">
+  <title>在线文档</title>
+  <rect x="0.5" y="0.5" width="135" height="39" rx="8" fill="#f4f7fb" stroke="#bfcedc"/>
+  <path d="M2 3q4-2 8 1 4-3 8-1v14q-4-2-8 1-4-3-8-1ZM10 4v14" transform="translate(21 10)" fill="none" stroke="#18324c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="50" y="25.5" font-size="15" font-weight="650" fill="#18324c" font-family="Inter,Segoe UI,Arial,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif">在线文档</text>
+</svg>

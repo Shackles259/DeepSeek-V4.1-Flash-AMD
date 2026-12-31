@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 924 300" width="924" height="300" role="img" aria-labelledby="title">
+<title id="title">Decode throughput · Radeon PRO W6800 32 GiB · Maya-M-IQ3_XXS  ·  DSpark XS2</title>
+<defs><linearGradient id="bg" x2="100%" y2="65%"><stop stop-color="#0b192c"/><stop offset="1" stop-color="#172b44"/></linearGradient></defs>
+<rect width="924" height="300" rx="19" fill="url(#bg)"/>
+<path d="M26 44l9-21h6l-9 21Z" fill="#9eb2cb"/>
+<path d="M35 44l9-21h6l-9 21Z" fill="#55e2c8"/>
+<path d="M44 44l9-21h6l-9 21Z" fill="#bfafff"/>
+<text x="70" y="42" font-family="Inter,Segoe UI,Arial,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif" font-weight="700" font-size="22" fill="#f7fbff" text-anchor="start">Decode throughput</text>
+<text x="301" y="41" font-family="SFMono-Regular,Consolas,Liberation Mono,monospace" font-weight="500" font-size="16" fill="#c1d3e8" text-anchor="start">tok/s</text>
+<text x="26" y="73" font-family="Inter,Segoe UI,Arial,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif" font-weight="500" font-size="15" fill="#b6c9e0" text-anchor="start">Maya-M-IQ3_XXS  ·  DSpark XS2</text>
+<text x="898" y="41" font-family="Inter,Segoe UI,Arial,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif" font-weight="600" font-size="16" fill="#deebf8" text-anchor="end">Radeon PRO W6800 32 GiB</text>
+<path d="M26 90l872 0" stroke="#344863" fill="none"/>
+<path d="M462 110l0 163" stroke="#344863" fill="none"/>
+<text x="898" y="73" font-family="Inter,Segoe UI,Arial,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif" font-weight="500" font-size="15" fill="#b6c9e0" text-anchor="end">Stock Maya 1.2.35</text>
+<path d="M1 3q5-2 10 1v16q-5-3-10-1ZM21 3q-5-2-10 1v16q5-3 10-1Z" transform="translate(26 109)" fill="none" stroke="#c2d6ee" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="59" y="127" font-family="Inter,Segoe UI,Arial,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif" font-weight="700" font-size="21" fill="#f7fbff" text-anchor="start">Fiction</text>
+<text x="26" y="166" font-family="Inter,Segoe UI,Arial,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif" font-weight="500" font-size="15" fill="#d6e2f0" text-anchor="start">Stock Maya</text>
+<rect x="122" y="155" width="161.00" height="10" rx="3" fill="#2a405a"/>
+<rect x="122" y="155" width="88.84" height="10" rx="3" fill="#9eb2cb"/>
+<text x="354" y="167" font-family="SFMono-Regular,Consolas,Liberation Mono,monospace" font-weight="700" font-size="19" fill="#ffffff" text-anchor="end">24.83</text>
+<text x="436" y="166" font-family="Inter,Segoe UI,Arial,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif" font-weight="600" font-size="15" fill="#9eb2cb" text-anchor="end">Base</text>
+<text x="26" y="205" font-family="Inter,Segoe UI,Arial,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif" font-weight="500" font-size="15" fill="#d6e2f0" text-anchor="start">Mixed</text>
+<rect x="122" y="194" width="161.00" height="10" rx="3" fill="#2a405a"/>
+<rect x="122" y="194" width="100.93" height="10" rx="3" fill="#55e2c8"/>
+<text x="354" y="206" font-family="SFMono-Regular,Consolas,Liberation Mono,monospace" font-weight="700" font-size="19" fill="#ffffff" text-anchor="end">28.21</text>
+<text x="436" y="205" font-family="SFMono-Regular,Consolas,Liberation Mono,monospace" font-weight="600" font-size="15" fill="#55e2c8" text-anchor="end">+13.62%</text>
+<text x="26" y="244" font-family="Inter,Segoe UI,Arial,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif" font-weight="500" font-size="15" fill="#d6e2f0" text-anchor="start">Static</text>
+<rect x="122" y="233" width="161.00" height="10" rx="3" fill="#2a405a"/>
+<rect x="122" y="233" width="110.59" height="10" rx="3" fill="#bfafff"/>
+<text x="354" y="245" font-family="SFMono-Regular,Consolas,Liberation Mono,monospace" font-weight="700" font-size="19" fill="#ffffff" text-anchor="end">30.91</text>
+<text x="436" y="244" font-family="SFMono-Regular,Consolas,Liberation Mono,monospace" font-weight="600" font-size="15" fill="#bfafff" text-anchor="end">+24.49%</text>
+<path d="M6 5l-5 6 5 6M16 5l5 6-5 6M14 2 8 20" transform="translate(488 109)" fill="none" stroke="#c2d6ee" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="521" y="127" font-family="Inter,Segoe UI,Arial,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif" font-weight="700" font-size="21" fill="#f7fbff" text-anchor="start">Code</text>
+<text x="488" y="166" font-family="Inter,Segoe UI,Arial,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif" font-weight="500" font-size="15" fill="#d6e2f0" text-anchor="start">Stock Maya</text>
+<rect x="584" y="155" width="161.00" height="10" rx="3" fill="#2a405a"/>
+<rect x="584" y="155" width="113.38" height="10" rx="3" fill="#9eb2cb"/>
+<text x="816" y="167" font-family="SFMono-Regular,Consolas,Liberation Mono,monospace" font-weight="700" font-size="19" fill="#ffffff" text-anchor="end">31.69</text>
+<text x="898" y="166" font-family="Inter,Segoe UI,Arial,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif" font-weight="600" font-size="15" fill="#9eb2cb" text-anchor="end">Base</text>
+<text x="488" y="205" font-family="Inter,Segoe UI,Arial,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif" font-weight="500" font-size="15" fill="#d6e2f0" text-anchor="start">Mixed</text>
+<rect x="584" y="194" width="161.00" height="10" rx="3" fill="#2a405a"/>
+<rect x="584" y="194" width="132.77" height="10" rx="3" fill="#55e2c8"/>
+<text x="816" y="206" font-family="SFMono-Regular,Consolas,Liberation Mono,monospace" font-weight="700" font-size="19" fill="#ffffff" text-anchor="end">37.11</text>
+<text x="898" y="205" font-family="SFMono-Regular,Consolas,Liberation Mono,monospace" font-weight="600" font-size="15" fill="#55e2c8" text-anchor="end">+17.09%</text>
+<text x="488" y="244" font-family="Inter,Segoe UI,Arial,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif" font-weight="500" font-size="15" fill="#d6e2f0" text-anchor="start">Static</text>
+<rect x="584" y="233" width="161.00" height="10" rx="3" fill="#2a405a"/>
+<rect x="584" y="233" width="148.37" height="10" rx="3" fill="#bfafff"/>
+<text x="816" y="245" font-family="SFMono-Regular,Consolas,Liberation Mono,monospace" font-weight="700" font-size="19" fill="#ffffff" text-anchor="end">41.47</text>
+<text x="898" y="244" font-family="SFMono-Regular,Consolas,Liberation Mono,monospace" font-weight="600" font-size="15" fill="#bfafff" text-anchor="end">+30.87%</text>
+</svg>

@@ -1,4 +1,4 @@
-"""Build the bilingual Pages site from the Markdown guides.
+"""Build the bilingual Pages site and README charts from the Markdown guides.
 
 For maintainers only. With markdown-it-py 3.0.0 installed, run
 python3 -B tools/render_docs.py from the checkout, then update SHA256SUMS.
@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 
 from markdown_it import MarkdownIt
+
+from readme_chart import draw
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = 'https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD'
@@ -23,7 +25,7 @@ GUIDES = {
 }
 SECTIONS = {
     'overview': 'throughput presets setup verify models build serve troubleshoot license',
-    'benchmarks': 'settings cache data wall reproduce',
+    'benchmarks': 'settings cache data wall quality switching memory reproduce',
     'amd': 'probe cards w7800 mi50 xtx other toolchain tuning',
     'release': '',
     'notices': 'included dependencies',
@@ -84,7 +86,7 @@ def chart(lang, table):
     return f'''<figure>
   <figcaption>{text(lang, '解码速度', 'Decode throughput')} <span>tok/s</span></figcaption>
   {"".join(groups)}
-  <div class="rig">Radeon PRO W6800 · 32 GiB &nbsp; / &nbsp; Maya 1.2.35</div>
+  <div class="rig">Radeon PRO W6800 · 32 GiB &nbsp; / &nbsp; Maya 1.2.35<br>Maya-M-IQ3_XXS · DSpark XS2</div>
 </figure>'''
 
 
@@ -104,22 +106,38 @@ def lead(lang, intro, table):
 </div>'''
 
 
+def overview(lang, source):
+    """Reuse the README content while keeping the website's navigation and chart."""
+    header, _, body = source.partition('</picture>')
+    title = re.search(r'^# (.+)$', header, re.M)[1]
+    intro = header.split('# ' + title + '\n\n', 1)[1].split('\n\n', 1)[0]
+    intro = intro.replace('<br>', text(lang, '', ' '))
+    table = re.search(r'^\| .+(?:\n\|.+)+', body, re.M)[0]
+    draw(lang, table, SITE / 'readme')
+    heading = text(lang, '## 测试平台与口径', '## How we measured performance')
+    # The first disclosure contains the chart's text equivalent and measurement notes.
+    methods, body = body.split('</details>', 1)
+    scope = methods.split('<details>', 1)[0].strip()
+    methods = scope + '\n\n' + methods.split(table, 1)[1].strip()
+    body = body.split('\n---\n', 1)[0]
+    # Numbered steps are always visible and directly addressable in Pages.
+    pattern = r'<details(?: open)?>\s*<summary><strong>([1-5]\. [^<]+)</strong></summary>(.*?)</details>'
+    body = re.sub(pattern, lambda m: '### ' + m[1] + '\n\n' + m[2].strip() + '\n', body, flags=re.S)
+    return title, lead(lang, intro, table), heading + '\n\n' + methods + '\n\n' + body.strip()
+
+
 def guide(lang, key):
     source = (ROOT / file_for(lang, key)).read_text(encoding='utf-8').strip()
-    title, tabs, nav, body = source.split('\n\n', maxsplit=3)
-    assert title.startswith('# ') and 'docs/tabs/' in tabs and url(lang, key) in nav
-    title = title[2:]
-    hero = ''
     if key == 'overview':
-        intro, choice, heading, hardware, table, rest = body.split('\n\n', maxsplit=5)
-        assert heading.startswith('## ') and ('Stock' in table or '原版 Maya' in table)
-        hero = lead(lang, intro, table)
-        rest = re.sub(r'(^## .+$)', lambda m: m[0] + '\n\n' + choice, rest, count=1, flags=re.M)
-        heading = text(lang, '## 测试平台与口径', '## How we measured performance')
-        body = '\n\n'.join([heading, hardware, rest])
-    if key == 'release':
-        # Keep the release download, chart, and license links.
-        body = '[' + nav.split(' · [', 1)[1] + '\n\n' + body
+        title, hero, body = overview(lang, source)
+    else:
+        title, tabs, nav, body = source.split('\n\n', maxsplit=3)
+        assert title.startswith('# ') and 'docs/tabs/' in tabs and url(lang, key) in nav
+        title = title[2:]
+        hero = ''
+        if key == 'release':
+            # Keep the release download, chart, and license links.
+            body = '[' + nav.split(' · [', 1)[1] + '\n\n' + body
 
     body = re.sub(r'<a id="[\w-]+"></a>\s*', '', body)
     content = render(lang, key, body)

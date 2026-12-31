@@ -1,31 +1,69 @@
-# DeepSeek V4.1 Flash Inference Acceleration on AMD GPUs
+<a id="top"></a>
+
+<div align="center">
 
 [![简体中文](docs/tabs/zh.svg)](README.md) [![English](docs/tabs/en-current.svg)](README.en.md)
 
-[**Online docs · Switch languages in place ↗**](https://shackles259.github.io/DeepSeek-V4.1-Flash-AMD/#en/overview) · [Presets](#presets) · [Setup](#setup) · [Benchmarks](BENCHMARK.en.md) · [AMD GPUs](AMD.en.md) · [Release notes](RELEASE.en.md) · [MIT license](LICENSE)
+# DeepSeek V4.1 Flash · Faster AMD GPU Inference
 
-This project accelerates local inference for DeepSeek V4.1 Flash 1214 (`Maya-M-IQ3_XXS`) on AMD GPUs with [Project Maya](https://github.com/mw00/project-maya) and DSpark. Frequently used experts stay in VRAM while the CPU runs the rest in system memory.
+Run DeepSeek V4.1 Flash 1214 locally on AMD GPUs with [Project Maya](https://github.com/mw00/project-maya) and **DSpark XS2**.<br>Keep frequent experts in VRAM and run the rest on the CPU. Choose mixed, fiction or code workloads.
 
-**For mixed workloads**, choose `dynamic --mixed` to switch between fiction and code without reloading the model. **For dedicated workloads**, choose `novel` or `code` to keep frequently used experts for that task in VRAM.
+[![Download v1.0.0](docs/readme/download-en.svg)](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/DeepSeek-V4.1-Flash-AMD-MIT.zip) &nbsp; [![Online docs](docs/readme/docs-en.svg)](https://shackles259.github.io/DeepSeek-V4.1-Flash-AMD/#en/overview)
 
-## Decode throughput
+[Presets](#presets) &nbsp;·&nbsp; [Setup](#setup) &nbsp;·&nbsp; [Benchmarks](BENCHMARK.en.md) &nbsp;·&nbsp; [AMD GPUs](AMD.en.md) &nbsp;·&nbsp; [Release notes](RELEASE.en.md) &nbsp;·&nbsp; [MIT](LICENSE)
 
-The figures below are from a single 32 GiB Radeon PRO W6800 and two Xeon CPUs. W7800 and MI50 32 GB passed cross-build and configuration checks. Full-model testing on those cards is pending. See the [AMD GPU guide](AMD.en.md).
+</div>
+
+<picture>
+  <source media="(max-width: 700px)" srcset="docs/readme/speed-en-mobile.svg">
+  <img width="100%" src="docs/readme/speed-en.svg" alt="W6800 decode rates in tok/s for stock Maya, mixed and static. Fiction 24.83, 28.21, 30.91. Code 31.69, 37.11, 41.47.">
+</picture>
+
+**Scope** · Seven short prompts per workload, two seeds each. Some prompts informed tuning. The mixed run only switched from fiction to code. [Tuning, variability and quality checks](BENCHMARK.en.md#quality) · [Switch trace](BENCHMARK.en.md#switching)
+
+<details>
+<summary><strong>Performance table, test conditions and raw data</strong></summary>
 
 | Workload | Stock Maya | Mixed | Static |
 |---|---:|---:|---:|
 | Fiction | 24.83 | **28.21** (+13.62%) | **30.91** (+24.49%) |
 | Code | 31.69 | **37.11** (+17.09%) | **41.47** (+30.87%) |
 
+Measurements used a single 32 GiB Radeon PRO W6800 and two Xeon CPUs. W7800 and MI50 32 GB passed cross-build and configuration checks. Full-model testing on those cards is pending. See the [AMD GPU guide](AMD.en.md).
+
 Rates are in **tok/s**. Each gain is relative to unmodified [Project Maya 1.2.35](https://github.com/mw00/project-maya/tree/51748ca0ee993e970e7dd15f06bbac624531e102) on the same task. Stock uses the shipped expert profile, automatic thread count and dynamic cache. All runs use native DSpark XS2 and share the host, model, prompts, sampling settings, seeds and ROCm compatibility settings.
 
-Each workload has seven prompts with two seeds each. Rates use total output tokens divided by total decode time, excluding loading, warm-up and prompt processing. The mixed run carries the cache from fiction into code. Stock and static runs load separately per workload. These short prompts can yield different text. Long-context speed and answer quality need separate evaluation.
+Rates use total output tokens divided by total decode time, excluding loading, warm-up and prompt processing. The mixed run carries the cache from fiction into code. Stock and static runs load separately per workload. These short prompts can yield different text. Long-context speed and answer quality need separate evaluation.
 
 [Chart](docs/throughput.svg) · [Throughput with prompt processing](BENCHMARK.en.md#wall) · [Mixed fiction](results/dynamic/novel.csv) · [Mixed code](results/dynamic/code.csv) · [Static fiction](results/novel.csv) · [Static code](results/code.csv)
+
+</details>
+
+**Runtime metrics on the same requests**
+
+| Task | Preset | Decode tok/s | With input tok/s | Drafts accepted | Min free MiB |
+|---|---|---:|---:|---:|---:|
+| Fiction | Stock | 24.83 | 21.40 | 65.39% | 1341.1 |
+| Fiction | Mixed | 28.21 | 24.03 | 62.47% | 865.7 |
+| Fiction | Static | 30.91 | 26.55 | 57.68% | 472.6 |
+| Code | Stock | 31.69 | 25.44 | 83.26% | 1106.4 |
+| Code | Mixed | 37.11 | 28.78 | 85.37% | 868.8 |
+| Code | Static | 41.47 | 31.73 | 85.45% | 644.0 |
+
+“With input” divides output tokens by local time including prompt processing. Draft acceptance does not measure answer quality. Free VRAM is sampled across the device. [Prompt timing, cache hits and formulas](BENCHMARK.en.md#wall)
 
 <a id="presets"></a>
 
 ## Choose a preset
+
+| Workload | Preset | Expert cache |
+|---|---|---|
+| Alternate between fiction and code | `dynamic --mixed` | Adapts to routing without a reload |
+| Fiction and dialogue | `novel` | Fixed set for fiction |
+| Programming and SQL | `code` | Fixed set for code |
+
+<details>
+<summary><strong>Build options, draft slots and kernel optimizations</strong></summary>
 
 | Workload | Build | Configure arguments | Draft slots | Step and cumulative |
 |---|---|---|---|---|
@@ -33,13 +71,26 @@ Each workload has seven prompts with two seeds each. Rates use total output toke
 | Fiction and dialogue | `service` | `novel` | 68 / 44 / 40 | 0.42 / 0.36 |
 | Code and SQL | `service` | `code` | 102 / 84 / 40 | 0.56 / 0.51 |
 
+**Draft slots** cap the number of VRAM-resident experts in DSpark blocks 0, 1 and 2, respectively. Each block has 128 routed experts. The CPU handles the rest.
+
+**Higher thresholds shorten drafts more readily.** The normal filter checks both the current confidence and the running product against their respective floors. If the first two scores are 0.80 and 0.60, the product is 0.48. Fiction keeps step two. Code stops before it because 0.48 falls below 0.51. The main model still verifies the retained prefix.
+
 **Shared optimizations** include [HIP and CPU kernels](patches/service.patch), DSpark draft selection and joint verification, AVX2 quantization and dual-socket NUMA scheduling. Mixed and code presets also batch eligible output projections.
 
 **Expert placement** determines which experts stay in VRAM. The mixed preset adjusts [cache placement and thresholds](patches/dynamic.patch) from observed routing without task labels. Static presets keep a fixed set of experts using the read-only [fiction](profiles/novel.csv) or [code](profiles/code.csv) profile.
 
+</details>
+
 <a id="setup"></a>
 
 ## Setup
+
+Stop after step 1 to verify the package and recompute the results. Running the full model also requires HIP, weights and enough system RAM. For W7800, MI50 or RX 7900 XTX, start with the [AMD GPU guide](AMD.en.md).
+
+**Storage and memory** · The seven weight files total 337.50 GB (314.32 GiB). Maya reads the 150.21 GiB of Engram tables from disk on demand and caches rows, so the entire pack need not fit in RAM. [Memory breakdown, NVMe and context limits](BENCHMARK.en.md#memory)
+
+<details>
+<summary><strong>Reference hardware, toolchain and quantization</strong></summary>
 
 | Reference host | Configuration |
 |---|---|
@@ -51,11 +102,12 @@ Each workload has seven prompts with two seeds each. Rates use total output toke
 
 The benchmark uses `Maya-M-IQ3_XXS`. Routed experts use `IQ3_XXS` for W2 and `IQ2_XXS` for W1 and W3. Dense weights use `Q8_0` and Engram tables use `Q6_K`.
 
-Full-model measurements cover the W6800. For W7800, MI50 32 GB, 7900 XTX and other cards, start with the [AMD guide](AMD.en.md).
+</details>
 
-### 1. Check the package
+<details open>
+<summary><strong>1. Check the package</strong></summary>
 
-Download the [release ZIP](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/DeepSeek-V4.1-Flash-AMD-MIT.zip) and its [SHA-256 manifest](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/SHA256SUMS), or clone the repository. After cloning or extracting the archive, open the project root containing `MAYA_REV` and `tools/`. Verify the files and recompute the published results with Python 3.10+ and `sha256sum`. Running inference additionally requires the Maya environment, model weights, host memory and HIP toolchain.
+Download the [release ZIP](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/DeepSeek-V4.1-Flash-AMD-MIT.zip) and its [SHA-256 manifest](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/SHA256SUMS), or clone the repository. After cloning or extracting the archive, open the project root containing `MAYA_REV` and `tools/`. Verify the files and recompute the published results with Python 3.10+ and `sha256sum`.
 
 ```bash
 sha256sum -c SHA256SUMS
@@ -64,7 +116,10 @@ python3 -B tools/summary.py
 python3 -B tests/test_benchmark.py
 ```
 
-### 2. Prepare the model
+</details>
+
+<details>
+<summary><strong>2. Prepare the model</strong></summary>
 
 Run from the project root. For an existing installation, keep `PROJECT="$PWD"`, set `MAYA_SRC` and `MAYA_PACK` to your existing paths and skip cloning and setup. Allow room for model weights and builds on a fresh installation.
 
@@ -89,7 +144,10 @@ python3 -B tools/benchmark.py mixed
 
 This `mixed` command checks tokenization for both schedules without loading the engine. W6800 builds default to the system toolchain and Clang 21 on Linux. For `/opt/rocm` installations, set [toolchain paths](AMD.en.md#toolchain) before building.
 
-### 3. Build and configure
+</details>
+
+<details>
+<summary><strong>3. Build and configure</strong></summary>
 
 The build script exports the pinned commit to an empty directory and patches only the exported copy. It targets `gfx1030` by default. Local configs go in `.local/config/`.
 
@@ -120,7 +178,10 @@ bash tools/build.sh stock
 
 The stock build is optional for serving. See the [benchmark instructions](BENCHMARK.en.md#reproduce) to run a comparison.
 
-### 4. Serve locally
+</details>
+
+<details>
+<summary><strong>4. Serve locally</strong></summary>
 
 Use an idle GPU and port 8041. Set `MODE` to `novel`, `code` or `dynamic`. Stop with Ctrl+C and wait for VRAM to clear before loading a different preset.
 
@@ -139,12 +200,25 @@ curl --fail --silent --show-error http://127.0.0.1:8041/v1/chat/completions \
   -d '{"model":"deepseek-v4.1-flash-1214","messages":[{"role":"user","content":"Write a Python iterator that yields adjacent pairs."}],"max_tokens":128,"temperature":0.2,"top_p":0.95,"chat_template_kwargs":{"enable_thinking":false}}'
 ```
 
-### 5. Troubleshooting
+</details>
+
+<details>
+<summary><strong>5. Troubleshooting</strong></summary>
 
 - **Low VRAM** — use a fresh `--out` directory, lower `--context` to `32768` and increase `--reserve` if necessary.
 - **Existing config** — the tool preserves different settings. Use matching `--out` and `--config` paths for the new configuration.
 - **Device mismatch** — check the HIP ordinal, `GPU_ARCH` and rocBLAS support before [rebuilding for another GPU](AMD.en.md).
 
+</details>
+
 ## License and credits
 
 Original contributions are under the [MIT License](LICENSE). Thanks to Project Maya, Strata and their contributors. See the [upstream MIT notice](LICENSES/Project-Maya-MIT.txt) and [third-party notices](THIRD_PARTY_NOTICES.en.md) for dependencies, weights and tokenizers.
+
+---
+
+<div align="center">
+
+[Back to top ↑](#top) · [SHA-256 checksums](https://github.com/Shackles259/DeepSeek-V4.1-Flash-AMD/releases/download/v1.0.0/SHA256SUMS) · [Third-party notices](THIRD_PARTY_NOTICES.en.md)
+
+</div>

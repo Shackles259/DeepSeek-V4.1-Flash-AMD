@@ -74,9 +74,90 @@ The same 14 scored requests per workload are measured in tok/s using local elaps
 
 A fixed output limit can cut off a response. Output ID matches report token sequence identity. Evaluate complete responses separately on the target task.
 
+**Prompt processing and routing** · These figures exclude warm-up. Inputs were only 46–107 tokens. Input throughput uses `1000 × Σinput tokens / Σprompt_ms` and includes fixed overhead on short prompts. The benchmark did not separately record time to first token (TTFT) at the client. Prompt time alone cannot supply TTFT.
+
+| Task | Preset | Mean prompt ms | Input tok/s | Drafts accepted | Expert VRAM hits | Min free MiB |
+|---|---|---:|---:|---:|---:|---:|
+| Fiction | Stock | 854.3 | 64.4 | 65.39% | 76.18% | 1,341.1 |
+| Fiction | Mixed | 818.0 | 67.2 | 62.47% | 81.86% | 865.7 |
+| Fiction | Static | 704.6 | 78.1 | 57.68% | 81.27% | 472.6 |
+| Code | Stock | 1,311.6 | 51.5 | 83.26% | 60.43% | 1,106.4 |
+| Code | Mixed | 1,317.5 | 51.3 | 85.37% | 65.39% | 868.8 |
+| Code | Static | 1,252.4 | 54.0 | 85.45% | 65.08% | 644.0 |
+
+Draft acceptance is `Σkept / Σoffered`. Expert VRAM hit rate is `Σhits / Σlookups`. Presets can change the number and content of proposed drafts. On fiction, static acceptance fell from 65.39% to 57.68% while decode speed rose from 24.83 to 30.91 tok/s. Acceptance alone cannot explain the speedup or establish answer quality. Free VRAM is the lowest device-wide reading over 14 requests. Sampling every 140 ms can miss brief peaks.
+
+<a id="quality"></a>
+
+## Tuning, quality and attribution
+
+**Some test prompts informed tuning.** Each workload has seven distinct test prompts with two seeds each. For the base profiles we used eight separate calibration prompts per workload, generating 240 tokens each. We normalized counts per layer and compared 66 settings by leave-one-out coverage. The power mean exponent and prior weight were 0.55 and 20% for fiction, 0.85 and 10% for code. Code reranking retained the top 1,493 trunk experts and blended 88% prior with 12% new code data. Draft slot targets were ≥ 99.8% mean coverage and ≥ 99.2% in the worst calibration fold. These targets apply only to calibration.
+
+Threshold screening began on calibration prompts. Some published test prompts also informed final selection. Mixed uses both profiles as priors. The final comparison has no independent holdout. A fixed expert set could slow down on Go, Rust or long narrative prose without dialogue. Compare with stock on fresh examples of your own workload before choosing a preset.
+
+**Sensitivity to individual prompts** · Pool both seeds for each prompt and divide total output tokens by total decode time for each arm. Then omit one prompt with both seeds from both arms and recompute the overall gain across the six remaining prompts. The last column shows the extremes of seven recalculations. This describes sensitivity in the existing trace. It neither replays cache state nor estimates a confidence interval.
+
+| Task | Preset | Prompts faster than stock | Individual gains | Overall gain with one prompt omitted |
+|---|---|---:|---:|---:|
+| Fiction | Mixed | 7/7 | +2.44% to +21.16% | +11.46% to +15.40% |
+| Fiction | Static | 7/7 | +14.84% to +46.27% | +21.62% to +26.77% |
+| Code | Mixed | 7/7 | +2.44% to +38.96% | +14.39% to +21.41% |
+| Code | Static | 7/7 | +14.18% to +50.18% | +28.39% to +34.99% |
+
+The static preset did not win every prompt. On the stalled elevator story, stock, mixed and static reached 24.59, 29.74 and 29.00 tok/s respectively. On code, the overall +17.09% mixed gain hides a spread from +2.44% on Python LRU to +38.96% on the TypeScript task pool.
+
+**Full-answer spot checks** · The speed runs cap output length. A separate check started fresh processes with the same measured stock and mixed binaries. Both received 16 requests in the same order with matched input, seed, sampling settings and output limit. The table covers 15 pairs. One additional ferry story received qualitative review only. The raw answers and check harness are outside the public bundle.
+
+| Check | Stock Maya | Mixed |
+|---|---:|---:|
+| Functional code tests, one generation per task | 5/5 | 5/5 |
+| Watch repair story, exact standalone final sentence across five seeds | 2/5 | 2/5 |
+| Ticket story, clear evidence of next-day issuance across five seeds | 2/5 | 4/5 |
+
+Code tasks covered Python interval merging, SQLite aggregation, C++20 topological sorting, a Python LRU with expiry and Python pagination. LRU checks adapted to two APIs and included zero capacity. They excluded zero TTL, which the prompt left unspecified and the two implementations handled differently. Fiction checks cover specific constraints only. Standard pass@1, perplexity, output distribution tests and comparable static quality checks are missing. Quality preservation remains unproven.
+
+**Attribution** · The +17.09% mixed code gain is for the entire configuration relative to stock. Existing runs cannot isolate AVX2, NUMA scheduling, expert placement, joint verification, batched projection or thresholds. Dispatch counts do not measure time saved. A controlled ablation would change one factor per run while holding weights, reserve, prompt order, seeds and starting cache fixed. Alternate control and experimental runs and check both complete answers and throughput. Components may interact.
+
+<a id="switching"></a>
+
+## Switching and cache history
+
+The [mixed code trace](results/dynamic/code.csv) starts with these four requests after fiction. The headline rate of 37.11 tok/s excludes the first warm-up.
+
+| Request after switch | Expert VRAM hits | Decode tok/s |
+|---|---:|---:|
+| 1 · Warm-up | 20.3% | 22.89 |
+| 2 | 58.7% | 28.24 |
+| 3 | 70.6% | 41.47 |
+| 4 | 69.9% | 45.34 |
+
+Inputs differ across these requests, so they cannot establish a convergence time. `cold=1` disables prompt prefix reuse only. The running process retains expert heat. Reusing the same `--out` with the [service configuration](tools/mixed.py) also preserves writable `mixed-*.bin` counts. The benchmark initializes an isolated profile and does not measure long-term drift.
+
+**Open tests** · Compare both stock and mixed on fiction → code, code → fiction, repeated alternation and a return after a prolonged single workload. For each order, compare a fresh process and empty `--out`, a warm process, and a restart with the saved profile. Run identical probes after each switch, keep the first request, and log per-request TTFT, decode throughput, hit rate and swaps.
+
+<a id="memory"></a>
+
+## Storage, memory and context length
+
+| Files or tensors | Size | Placement during the run |
+|---|---:|---|
+| Six Maya-M shards + DSpark XS2 | 333.25 + 4.25 GB ≈ 314.32 GiB | Total of seven files |
+| Of which, two Engram tables | 150.21 GiB | `Q6_K` tensors in shards 5 and 6, read and cached by row |
+| Remaining file contents | 164.11 GiB | Other weights and metadata. Process memory usage differs. |
+
+The `.engram.embed.weight` tensors in layers 1 and 14 (zero-based) total 161,284,798,500 bytes and remain in the GGUF files. [Maya's row cache and reader](https://github.com/mw00/project-maya/blob/51748ca0ee993e970e7dd15f06bbac624531e102/src/ds4/ds4_model.cu#L2373) let the model run with 247 GiB of host RAM.
+
+The mixed startup log reports 13,928 CPU experts (147.4 GB) copied into RAM across two NUMA nodes. The GPU held 1,816 experts (19.37 GB) and 9.18 GB of other weights. Context, buffers and the driver need additional memory. The `2,304 + 384 MiB` reserve applies during placement. Free VRAM changes during inference.
+
+The measured host stored the weights on an ONDA-M2N-1000GT NVMe drive with ext4. We have no minimum disk bandwidth measurement or cross-drive latency comparison. The 262,144-token setting is a context ceiling. Long-context performance remains unmeasured. At 32K, 128K and near 262K total tokens, leave space for output and report cold and warm prompt throughput, TTFT, decode speed, minimum free VRAM and disk reads separately. Short prompts cannot predict these results.
+
+**Toolchain and upstream changes** · We measured Ubuntu's ROCm 7.1 packages with Clang 21. The [alternate paths](AMD.en.md#toolchain) for `/opt/rocm` have no equivalent full-model comparison yet. Source revisions are pinned by [MAYA_REV](MAYA_REV) and [GGML_REV](GGML_REV). Before upgrading, check for equivalent upstream changes, confirm that patches apply in a clean tree, rebuild stock and both patched targets, then repeat CPU, GPU and full-model comparisons. Published numbers cover the pinned revisions only.
+
 <a id="reproduce"></a>
 
 ## Reproduce
+
+On `main`, run `python3 -B tools/evidence.py` to [recompute](tools/evidence.py) prompt timing, draft acceptance, expert hits, free VRAM, per-prompt gains and the switch trace from the published CSVs and prompts. Add `--json` for structured output. With a local Maya-M pack, add `--pack "$MAYA_PACK"` to check the seven file sizes and two Engram tensors without loading the weights. The v1.0.0 archive includes the original summary tools below.
 
 Python 3.10 or later is enough for offline verification.
 

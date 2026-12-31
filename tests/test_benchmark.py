@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from configure import MODES, profile_bytes
+from evidence import audit, fraction, inventory
 from summary import read_results, speed, validate
 from w6800_metrics import retry_ppt
 
@@ -30,6 +31,47 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual(len(profile_bytes(kind)), 43 * 384 * 4)
             self.assertEqual(MODES[kind]['variant'], 'service')
         self.assertEqual(MODES['stock'], dict(variant='stock', reserve_mib=3072))
+
+    def test_published_evidence(self):
+        results = audit()
+        for name in ('novel', 'code'):
+            for preset in ('dynamic', 'static'):
+                row = results[name][preset]
+                self.assertEqual((row['prompts'], row['wins'], row['requests']), (7, 7, 14))
+                self.assertEqual(row['identical'], int((name, preset) == ('code', 'dynamic')))
+        mixed = results['code']['dynamic']
+        self.assertEqual([round(mixed[k], 2) for k in ('low', 'high', 'draft_pct', 'hit_pct')],
+                         [14.39, 21.41, 85.37, 65.39])
+        self.assertAlmostEqual(results['novel']['static']['min_free_mib'], 472.6, places=1)
+        self.assertAlmostEqual(mixed['effects']['Python 缓存'], 2.44, places=2)
+        self.assertAlmostEqual(mixed['effects']['TypeScript 异步'], 38.96, places=2)
+        self.assertAlmostEqual(results['novel']['dynamic']['decode_by_prompt']['长题'], 29.74, places=2)
+        series = results['switch']
+        self.assertEqual([r['request'] for r in series if r['warm']], [1])
+        self.assertEqual([round(r['decode'], 2) for r in series[:4]], [22.89, 28.24, 41.47, 45.34])
+
+    def test_pooled_counts(self):
+        rows = [dict(kept=1, offered=1), dict(kept=0, offered=3)]
+        self.assertEqual(fraction(rows, 'kept', 'offered'), 25.0)
+        for bad in (dict(kept=2, offered=1), dict(kept=0, offered=0)):
+            with self.assertRaises(ValueError):
+                fraction([bad], 'kept', 'offered')
+
+    def test_pack_accounting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp)
+            (pack / 'ds4.txt').write_text('model_dir .\n')
+            entries = []
+            for i in range(7):
+                (pack / f'{i}.gguf').write_bytes(bytes(16))
+                entries.append(f'file {i} {i}.gguf\n')
+            for layer, i in ((1, 4), (14, 5)):
+                entries.append(f't blk.{layer}.engram.embed.weight Q6_K {i} 4 8\n')
+            (pack / 'tensors.txt').write_text(''.join(entries))
+            self.assertEqual(inventory(pack), dict(total_bytes=112, engram_bytes=16, other_bytes=96))
+            (pack / '5.gguf').write_bytes(bytes(11))
+            with self.assertRaisesRegex(ValueError, 'Bad tensor range'):
+                inventory(pack)
 
     def test_dynamic_profile(self):
         self.assertEqual(MODES['dynamic']['variant'], 'dynamic')

@@ -1,0 +1,24 @@
+{
+  "architecture": "gfx1030",
+  "maya": "51748ca0ee993e970e7dd15f06bbac624531e102",
+  "patch_sha256": "cafb087002401b54a5c96ea49859c4e336b56241862d2d9396671a4a2aaa279e",
+  "binary_sha256": {
+    "stock": "310031b5705023c87fd9da9a13f2f7e0fc812a339e6a20d0e019274dbcb4512b",
+    "service": "b565287d710484b3daec2dbc5f7eb160af10c28c331870784648356d617d335b"
+  },
+  "options": {
+    "gpu": 0,
+    "context": 262144,
+    "cpu_threads": null,
+    "reserve": null,
+    "draft_vram": null,
+    "driver_defaults": false
+  },
+  "driver": {
+    "GPU_MAX_HW_QUEUES": "3",
+    "HSA_ENABLE_SDMA": "0"
+  },
+  "seed_sha256": "44fb8ea94ba449b1eb2218e867453ff432613ac7fa285ba7087bd683296c97e2",
+  "profile_sha256": "79a11d94939706d0a61f93e656316ad658ba2a8762615d7754a4937f65d3791f",
+  "schedule_sha256": "5d2b21e6b93c95264a9cbca0c27235cc26a4aa882972d6c2b8a1729ad5a577f4"
+}

@@ -1,0 +1,269 @@
+Subject: [PATCH] W6800 DSpark (dynamic) on Project Maya 51748ca0ee993e970e7dd15f06bbac624531e102
+
+Enable the shared kernels alongside the native, writable expert cache.
+Apply after service.patch on the pinned source.
+New contributions are licensed under MIT.
+Original Project Maya code and diff context retain the MIT license.
+Copyright (c) 2026 Peasant Smith and the Project Maya contributors
+Copyright (c) 2026 Niko1221 and the Strata contributors
+See LICENSE, THIRD_PARTY_NOTICES.md and LICENSES/Project-Maya-MIT.txt in this distribution.
+diff --git a/src/ds4/ds4_main.cpp b/src/ds4/ds4_main.cpp
+--- a/src/ds4/ds4_main.cpp
++++ b/src/ds4/ds4_main.cpp
+@@ -636,6 +636,7 @@
+     if (!mode || !*mode) return 0;
+     if (std::string(mode) == "11") return 11;
+     if (std::string(mode) == "15") return 15;
++    if (std::string(mode) == "31") return 31;
+     return -1;
+ }
+ 
+@@ -2182,6 +2183,7 @@
+         const double t1 = now_ms();
+         const maya::ds4::Stats sd = m.stats();   // (the decode's own counters: STAT lines, DONE's hit fields)
+         long long produced = 0;
++        if (wave & 16) m.wave_begin_decode();
+         const char* finish = "length";
+         const long long limit = r.max_new > 0 ? r.max_new : m.max_context() - (long long) r.ids.size();
+         long long d_off = 0, d_acc = 0;
+@@ -2257,9 +2259,18 @@
+                 const bool try_spec = (r.spec < 0 ? spec : r.spec != 0) && !cool;
+                 m.set_logprobs(r.logprobs, close_think ? r.think_end : -1);
+                 if (lk != nullptr) lk->trust_req = r.trust;
+-                if (!round(m, tok, room, try_spec, r.conf >= 0 ? r.conf : conf_min, r.temperature, r.top_p, r.top_k,
++                float cut = r.conf >= 0 ? r.conf : conf_min, product = r.cum;
++                if (wave & 16) {
++                    const int domain = m.wave_route((int) std::min<long long>(produced, 1024));
++                    // Explicit request thresholds always take priority.
++                    if (domain && r.conf < 0 && r.cum < 0 && !dc) {
++                        cut = domain == 1 ? .42f : .56f;
++                        product = domain == 1 ? .36f : .51f;
++                    }
++                }
++                if (!round(m, tok, room, try_spec, cut, r.temperature, r.top_p, r.top_k,
+                            r.min_p, r.seed, counter, got,
+-                           off, acc, err, r.cum, r.lookup == 0 ? nullptr : lk, dc)) {
++                           off, acc, err, product, r.lookup == 0 ? nullptr : lk, dc)) {
+                     std::fprintf(stderr, "ds4: %s\n", err.c_str());
+                     fault_why = err + " - after " + std::to_string(produced) + " tokens, at position " +
+                                 std::to_string(m.pos()) + " of a " + std::to_string(m.max_context()) +
+diff --git a/src/ds4/ds4_model.hpp b/src/ds4/ds4_model.hpp
+--- a/src/ds4/ds4_model.hpp
++++ b/src/ds4/ds4_model.hpp
+@@ -435,6 +435,9 @@
+     void set_images(std::vector<Image> images);
+ 
+     void save_profile() const;
++    // Single-request HIP path. Compare observed routing after prefill.
++    void wave_begin_decode();
++    int wave_route(int produced);
+     /// The pool's part server: answers one front at a time on port (never returns unless the port cannot be used).
+     bool part_serve(int port, std::string& err);
+     /// MAYA_MIXED_HELPER (DS4_RHELPER_SERVE=<name>): computes a lead engine's experts its VRAM leaves over, until it ends.
+diff --git a/src/ds4/ds4_model.cu b/src/ds4/ds4_model.cu
+--- a/src/ds4/ds4_model.cu
++++ b/src/ds4/ds4_model.cu
+@@ -2070,6 +2070,15 @@
+     // checks it is its own)
+     unsigned* wave_buf=nullptr;
+     int wave_flags = 0;
++    // Local, fixed-size calibration only. Routing reads no prompt or token text.
++    std::vector<uint32_t> wave_priors, wave_before;
++    int wave_last = 0, wave_current = 0, wave_next = 0;
++    int wave_cursor = 0, wave_warm = 0;
++    unsigned wave_stable_tick = 0;
++    unsigned wave_flips = 0, wave_a = 0, wave_b = 0;
++    // Dispatch counters contain no prompt, token or expert identities.
++    std::atomic<unsigned long long> wave_markov_calls{0}, wave_verify_calls{0},
++        wave_joint_heads{0}, wave_dual_batches{0};
+     bool wh_checked=false;
+     maya::kernels::SpecList* d_specq = nullptr;
+     std::vector<maya::kernels::SpecList> h_specq = std::vector<maya::kernels::SpecList>(kWin);
+@@ -3633,6 +3642,14 @@
+         for (std::thread& t : cache_ths)
+             if (t.joinable()) t.join();
+         if (ram_th.joinable()) ram_th.join();
++        if (wave_flags & 16) {
++            if (!wave_priors.empty())
++                std::fprintf(stderr, "W6800 routes fiction=%u code=%u transitions=%u\n",
++                             wave_a, wave_b, wave_flips);
++            std::fprintf(stderr, "W6800 dynamic markov=%llu verify=%llu joint_head=%llu dual_batches=%llu swaps=%lld\n",
++                         wave_markov_calls.load(), wave_verify_calls.load(), wave_joint_heads.load(),
++                         wave_dual_batches.load(), (long long) st.swaps);
++        }
+         // Stop all flow I/O queues before freeing staging/RAM/store memory they may read or write.
+         for (auto& c : chunks)
+             if (c) c->io.reset();
+@@ -16627,6 +16644,7 @@
+         const bool duo = (mode & 2) && auto_rows && !xq_tickets && NH == 2 && ne > 0 && ne <= 12 &&
+                          pools.size() >= 2 && pools[0]->size() == 16 && pools[1]->size() == 17;
+         if (duo) {
++            if (wave_flags & 16) wave_dual_batches.fetch_add(1, std::memory_order_relaxed);
+             const bool one = ne == 1;
+             hsw::Bands gate(ne, FFh, one ? 32 : 36, one ? 8 : 12, one ? 256 : 288);
+             hsw::Bands down(ne, Eh, one ? 48 : 40, 16, one ? 512 : 384);
+@@ -18413,7 +18431,33 @@
+     // the RAM tier's coldest)
+     void cache_queue() {
+         bool queued = false, rqueued = false;
+-        for (Layer& l : L) {
++        // Rotate the first layer so a full queue cannot starve later layers.
++        // On a change, also nominate the hottest missing expert of each layer
++        // for a few windows. All copies and eviction checks stay in Maya.
++        const bool adaptive = !wave_priors.empty();
++        const bool warm = adaptive && wave_warm > 0;
++        if (warm) --wave_warm;
++        // Code has a wider working set. Batch nominations every fourth steady window.
++        // Route counts, heat decay, and completion of pending copies still run
++        // every window. Fiction limits outstanding transfers and keeps the fine-grained cadence.
++        if (adaptive && !warm && wave_current == 2 && (++wave_stable_tick & 3u)) {
++            for (auto& l : L) l.cpu_hits.clear();
++            return;
++        }
++        const bool fiction = adaptive && wave_current == 1;
++        const bool rush = warm && wave_current == 2;
++        const int transfer_limit = fiction ? std::min(c_inflight, 10) : c_inflight;
++        const float promote = fiction ? 1.4f : (rush ? 1.13f : c_margin);
++        const float bonus = fiction ? 1.5f : (rush ? .6f : c_bonus);
++        if (adaptive) wave_cursor = (wave_cursor + 13) % (int) L.size();
++        for (size_t j = 0; j < L.size(); ++j) {
++            Layer& l = L[adaptive ? (j + wave_cursor) % L.size() : j];
++            if (warm && !l.mtp && !l.swap_pending && l.spare_vram >= 0 && sw_inflight < transfer_limit) {
++                int hot = -1;
++                for (int e = 0; e < l.n_exp; ++e)
++                    if (l.slot[(size_t)e] < 0 && (hot < 0 || l.heat[(size_t)e] > l.heat[(size_t)hot])) hot = e;
++                if (hot >= 0) l.cpu_hits.push_back(hot);
++            }
+             if (l.cpu_hits.empty()) continue;
+             std::vector<int> hits;
+             hits.swap(l.cpu_hits);
+@@ -18427,7 +18471,7 @@
+                     (best < 0 || l.heat[(size_t) e] > l.heat[(size_t) best]))
+                     best = e;
+             }
+-            if (best >= 0 && l.spare_vram >= 0 && !l.swap_pending && sw_inflight < c_inflight) {   // VRAM: the hottest in
++            if (best >= 0 && l.spare_vram >= 0 && !l.swap_pending && sw_inflight < transfer_limit) {   // VRAM: the hottest in
+                 int cold = -1;   // (of the layer's own slots: a recent slot's expert stays)
+                 for (int e = 0; e < l.n_exp; ++e) {
+                     const int sl = l.slot[(size_t) e];
+@@ -18435,7 +18479,7 @@
+                         (cold < 0 || l.heat[(size_t) e] < l.heat[(size_t) cold]))
+                         cold = e;
+                 }
+-                if (cold >= 0 && l.heat[(size_t) best] > l.heat[(size_t) cold] * c_margin + c_bonus) {
++                if (cold >= 0 && l.heat[(size_t) best] > l.heat[(size_t) cold] * promote + bonus) {
+                     l.swap_pending = true;
+                     l.sw_in = best;
+                     ++sw_inflight;
+@@ -24216,6 +24260,7 @@
+             for (int i = a; i < b; ++i) {
+                 float* row = hd.logits + (size_t) i * V;
+                 if((wave_flags&1) && markov_q8 && !drafts_q && V==wave_v && R==256 && !dump_d && !tree_spec_on()){
++                    if (wave_flags & 16) wave_markov_calls.fetch_add(1, std::memory_order_relaxed);
+                     wave_markov(row,d_mk_embed,d_mk_head_q8,d_ints+i,d_ints+i+1,wave_buf,hd.st);
+                     continue;
+                 }
+@@ -24254,6 +24299,7 @@
+                         if (!head_share(hd,0,hd.ao,end-made,err,false,made)) return false;
+                         ready_rows=end;
+                         if(together){
++                            if (wave_flags & 16) wave_joint_heads.fetch_add(1, std::memory_order_relaxed);
+                             // Optional one-time direct equality check. Only in validation runs.
+                             if(!wh_checked && std::getenv("MAYA_WV_ASSERT")){
+                                 std::vector<float> both(size_t(V)*end),split(both.size());
+@@ -25444,6 +25490,7 @@
+             int h = 0;
+             const int* hr = pen_rows(p0 + 1, n+int(joint), sp, h);
+             if(joint){
++                if (wave_flags & 16) wave_verify_calls.fetch_add(1, std::memory_order_relaxed);
+                 maya::kernels::wave_verify(hd.logits,n,sp,d_ints+32,d_ints+16,hd.st,hr,h,wave_buf);
+             }else maya::kernels::sample_verify(hd.logits, n, V, sp, d_specq, d_ints + 32, d_ints + 16, hd.st, hr, h);
+             CK(cudaMemcpyAsync(h_idx, d_ints + 16, (size_t) (n+int(joint)) * 4, cudaMemcpyDeviceToHost, hd.st));
+@@ -37154,10 +37201,86 @@
+ bool Model::broken() { return p_->broken(); }
+ bool Model::wave_mode(int flags) {
+     auto& q = *p_;
+-    if ((flags != 11 && flags != 15) || !q.wave_buf || q.devs.size() != 1 || q.o.expert_cache)
++    // Bit 16 enables the existing kernels with Maya's mutable expert cache.
++    // Keep slot ownership, in-flight copies and cache workers entirely upstream.
++    if (!q.wave_buf || q.devs.size() != 1) return false;
++    if (flags == 31) {
++        if (!q.o.expert_cache || q.o.repeatable || q.o.profile_readonly || q.o.profile.empty() ||
++            q.cache_ths.empty()) return false;
++        if (const char* path = std::getenv("MAYA_WV_PRIORS"); path && *path) {
++            if (!q.pk.gguf || !q.copy_mode || q.g.nl != 40 || q.g.n_exp != 384 ||
++                q.g.n_mtp != 3 || q.o.tp != 1 || q.copy_swap || q.prof.size() != 43 * 384) return false;
++            std::FILE* file = std::fopen(path, "rb");
++            if (!file) return false;
++            // Two calibrated heat tables. Values >= 4096 identify the top band.
++            std::vector<uint32_t> values(2 * 40 * 384);
++            const bool ok = std::fread(values.data(), sizeof(uint32_t), values.size(), file) == values.size()
++                         && std::fgetc(file) == EOF && !std::ferror(file);
++            std::fclose(file);
++            if (!ok) return false;
++            for (size_t i = 0; i < values.size(); i += 384) {
++                unsigned hot = 0;
++                for (size_t e = 0; e < 384; ++e) {
++                    const uint32_t v = values[i+e];
++                    if (v > 65535) return false;
++                    hot += v >= 4096;
++                }
++                if (hot != 40) return false;
++            }
++            q.wave_priors.swap(values);
++        }
++    } else if ((flags != 11 && flags != 15) || q.o.expert_cache) {
+         return false;
++    }
+     q.wave_flags = flags;
+     return true;
++}
++void Model::wave_begin_decode() {
++    auto& q = *p_;
++    q.wave_next = 6;
++    q.wave_current = 0;
++    if (!q.wave_priors.empty()) q.wave_before.assign(q.prof.begin(), q.prof.begin() + 40 * 384);
++}
++int Model::wave_route(int produced) {
++    auto& q = *p_;
++    if (q.wave_priors.empty() || produced < q.wave_next) return q.wave_current;
++    // Called between completed verification windows on the single-sequence path.
++    constexpr size_t n = 40 * 384;
++    uint64_t a = 0, b = 0, total = 0;
++    for (size_t i = 0; i < n; ++i) {
++        const uint32_t delta = q.prof[i] - q.wave_before[i];
++        total += delta;
++        if (q.wave_priors[i] >= 4096) a += delta;
++        if (q.wave_priors[n+i] >= 4096) b += delta;
++    }
++    const int which = total >= 480 && 3 * std::max(a,b) >= total
++                      && 8 * (std::max(a,b) - std::min(a,b)) > total ? (a > b ? 1 : 2) : 0;
++    q.wave_next = (which || produced >= 32) ? 2048 : 32;
++    if (!which) return 0;
++    q.wave_current = which;
++    if (which == 1) ++q.wave_a; else ++q.wave_b;
++    const bool change = q.wave_last != which;
++    if (change) {
++        if (q.wave_last) ++q.wave_flips;
++        q.wave_last = which;
++        q.wave_warm = which == 1 ? 80 : 48;
++    }
++    for (auto& l : q.L) {
++        if (l.mtp || l.il < 0 || l.il >= 40 || l.n_exp != 384 || l.spare_vram < 0 ||
++            l.heat.size() != 384) continue;
++        const uint32_t* prior = q.wave_priors.data() + (which - 1) * n + (size_t)l.il * 384;
++        double past = 0, mass = 0;
++        for (int i = 0; i < 384; ++i) {
++            past += l.heat[i];
++            mass += prior[i];
++        }
++        // Keep local evidence within a domain, decay the previous one on a switch.
++        const double recent = which == 1 ? (change ? 55.0 : 1200.0) : (change ? 32.0 : 1440.0);
++        const float scale = (float)(recent / std::max(recent,past));
++        const float weight = (float)((which == 1 ? (change ? 2100.0 : 780.0) : (change ? 2700.0 : 990.0)) / mass);
++        for (int i = 0; i < 384; ++i) l.heat[i] = scale * l.heat[i] + weight * prior[i];
++    }
++    return which;
+ }
+ void Model::begin_request() {
+     // (#1006: the prompt path's GEMM warm-up finished first for every request, not only for a chunked read - its first

@@ -1,0 +1,1107 @@
+Subject: [PATCH] W6800 DSpark (service) on Project Maya 51748ca0ee993e970e7dd15f06bbac624531e102
+
+Local modifications: gfx1030 Markov selection, verification.
+Includes the conditional multi-row output projection.
+Includes the service mode selector and its offline self-check.
+Includes cleanup on shutdown and a dual-socket expert path.
+New contributions are licensed under MIT.
+Original Project Maya code and diff context retain the MIT license.
+Copyright (c) 2026 Peasant Smith and the Project Maya contributors
+Copyright (c) 2026 Niko1221 and the Strata contributors
+See LICENSE, THIRD_PARTY_NOTICES.md and LICENSES/Project-Maya-MIT.txt in this distribution.
+Apply only this patch to a clean checkout of the specified revision.
+
+diff --git a/src/ds4/ds4_gguf_cpu.hpp b/src/ds4/ds4_gguf_cpu.hpp
+--- a/src/ds4/ds4_gguf_cpu.hpp
++++ b/src/ds4/ds4_gguf_cpu.hpp
+@@ -31,6 +31,7 @@
+ /// The layer's geometry; false (err) when this build or ggml-cpu cannot take it.
+ bool iq_cpu_fmt(int tg, int td, int n_embd, int n_ff, IqCpu& f, std::string& err);
+ /// x (k values) as the activation type `act` (f.gu_act / f.d_act) into dst.
++void iq_cpu_quant_hsw(int act, const float* x, int k, void* dst);
+ void iq_cpu_quant(int act, const float* x, int k, void* dst);
+ /// ff[t][r] = clamped swiglu(gate_r . a[t], up_r . a[t]) for rows [r0, r1) (limit 0: no clamp), nt tokens.
+ void iq_cpu_gate_up(const IqCpu& f, const uint8_t* gate, const uint8_t* up, const void* const* act, int nt,
+diff --git a/src/ds4/ds4_hsw_duo.hpp b/src/ds4/ds4_hsw_duo.hpp
+new file mode 100644
+--- /dev/null
++++ b/src/ds4/ds4_hsw_duo.hpp
+@@ -0,0 +1,61 @@
++#pragma once
++#include <algorithm>
++#include <atomic>
++#include <functional>
++#include "ds4_pool.hpp"
++namespace maya::ds4::hsw {
++struct Bands {
++    int rows, coarse, fine, front, whole, per, jobs;
++    // Only the last expert needs short tail tiles. The previous experts
++    // can cover their last stragglers with work on the next expert.
++    Bands(int n,int r,int c,int f,int tail):rows(r),coarse(c),fine(f) {
++        per=(r+c-1)/c;
++        whole=(n-1)*per;
++        front=std::max(0,(r-tail)/c);
++        jobs=whole+front+(r-front*c+f-1)/f;
++    }
++    template<class Fn> int run(int socket,int j,Fn& fn) const {
++        const int expert=(j<whole?j:whole)/per;
++        j-=expert*per;
++        const bool small=expert*per==whole && j>=front;
++        const int b=small?front*coarse+(j-front)*fine:j*coarse;
++        fn(socket,expert,b,std::min(rows,b+(small?fine:coarse)));
++        return expert;
++    }
++    int count(int i) const {return i*per==whole?jobs-whole:per;}
++};
++// Per-socket completion chains. Only their two last writers synchronize
++// across sockets. The second arrival has acquired all writers and publishes
++// the complete Q8_K row to both consumers with a release store.
++struct alignas(64) Count { std::atomic<int> n; };
++struct State { Count local[2], ready; };
++template<int Max,class Gate,class Quant,class Down,class Dispatch>
++inline void run(int ne,const Bands& g,const Bands& d,Gate&& gate,Quant&& quant,Down&& down,Dispatch&& dispatch) {
++    State state[Max];
++    for(int i=0;i<ne;++i) {
++        state[i].local[0].n.store(0,std::memory_order_relaxed);
++        state[i].local[1].n.store(0,std::memory_order_relaxed);
++        state[i].ready.n.store(0,std::memory_order_relaxed);
++    }
++    std::function<void(int)> jobs[2];
++    for(int s=0;s<2;++s) jobs[s]=[&,s](int j) {
++        if(j<g.jobs) {
++            const int e=g.run(s,j,gate);
++            auto& x=state[e];
++            if(x.local[s].n.fetch_add(1,std::memory_order_acq_rel)==g.count(e)-1 &&
++               x.ready.n.fetch_add(1,std::memory_order_acq_rel)==1) {
++                quant(e);
++                x.ready.n.store(3,std::memory_order_release);
++            }
++        } else {
++            // All gate tickets were issued before any down ticket.
++            auto consume=[&](int node,int e,int a,int b) {
++                while(state[e].ready.n.load(std::memory_order_acquire)!=3) cpu_relax();
++                down(node,e,a,b);
++            };
++            d.run(s,j-g.jobs,consume);
++        }
++    };
++    dispatch(g.jobs+d.jobs,jobs);
++}
++}
+diff --git a/src/ds4/ds4_hsw_q8.hpp b/src/ds4/ds4_hsw_q8.hpp
+new file mode 100644
+--- /dev/null
++++ b/src/ds4/ds4_hsw_q8.hpp
+@@ -0,0 +1,68 @@
++#pragma once
++// Included after ggml-common.h and <immintrin.h>. One signed Q8_K scale for
++// 256 elements. Preserve ggml's first-maximum tie rule, signs and byte order.
++#include <cstring>
++#include <cstdint>
++namespace maya::ds4::hsw {
++#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
++#define DS4_HASWELL __attribute__((target("avx2")))
++DS4_HASWELL inline __m256i group8(const float* x, __m256 scale) {
++    return _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(x), scale));
++}
++DS4_HASWELL inline __m256i pair_sums(const float* x, int8_t* dst, __m256 scale) {
++    const __m256i a = _mm256_packs_epi32(group8(x,scale), group8(x+8,scale));
++    const __m256i b = _mm256_packs_epi32(group8(x+16,scale), group8(x+24,scale));
++    const __m256i q = _mm256_permutevar8x32_epi32(_mm256_packs_epi16(a,b),_mm256_setr_epi32(0,4,1,5,2,6,3,7));
++    _mm256_storeu_si256((__m256i*)dst,q);
++    return _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_set1_epi8(1),q), _mm256_set1_epi16(1));
++}
++DS4_HASWELL inline __m256i half_sums(const float* x, int8_t* dst, __m256 scale) {
++    const auto u = _mm256_hadd_epi32(pair_sums(x,dst,scale),pair_sums(x+32,dst+32,scale));
++    const auto v = _mm256_hadd_epi32(pair_sums(x+64,dst+64,scale),pair_sums(x+96,dst+96,scale));
++    return _mm256_hadd_epi32(u,v);
++}
++DS4_HASWELL inline bool quant8(const float* x, int n, void* d) {
++    static_assert(sizeof(block_q8_K)==292 && QK_K==256,"Q8_K layout");
++    auto y = static_cast<block_q8_K*>(d);
++    if (n%256 || (_mm_getcsr() & _MM_ROUND_MASK)!=_MM_ROUND_NEAREST) return false;
++    const auto mask = _mm256_set1_epi32(0x7fffffff);
++    for (int i=0; i<n; i+=256, x+=256, ++y) {
++        // Positive float magnitudes are ordered by their unsigned bits.
++        // Integer max also detects NaNs and infinities anywhere in the row.
++        __m256i z[4]={};
++        for (int g=0;g<256;g+=32) {
++            for (int k=0;k<4;++k) {
++                const auto a=_mm256_castps_si256(_mm256_loadu_ps(x+g+8*k));
++                z[k]=_mm256_max_epi32(z[k],_mm256_and_si256(mask,a));
++            }
++        }
++        const auto m=_mm256_max_epi32(_mm256_max_epi32(z[0],z[1]),_mm256_max_epi32(z[2],z[3]));
++        auto h=_mm_max_epi32(_mm256_castsi256_si128(m),_mm256_extracti128_si256(m,1));
++        h=_mm_max_epi32(h,_mm_shuffle_epi32(h,0x4e));
++        h=_mm_max_epi32(h,_mm_shuffle_epi32(h,0xb1));
++        const int peak=_mm_cvtsi128_si32(h);
++        if (!peak) {
++            // The reference does not touch bsums on a zero block.
++            y->d=0; std::memset(y->qs,0,256); continue;
++        }
++        if (peak<0x04000000 || peak>=0x7f800000) return false;
++        const __m256i want=_mm256_set1_epi32(peak);
++        int pos=0;
++        for (int j=0;j<256;j+=8) {
++            const auto a=_mm256_castps_si256(_mm256_loadu_ps(x+j));
++            const unsigned hit=_mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpeq_epi32(_mm256_and_si256(a,mask),want)));
++            if (hit) { pos=j+__builtin_ctz(hit); break; }
++        }
++        const float iscale=-127.f/x[pos];
++        const __m256 scale=_mm256_set1_ps(iscale);
++        const auto sums=_mm256_packs_epi32(half_sums(x,y->qs,scale),half_sums(x+128,y->qs+128,scale));
++        const auto lo=_mm256_castsi256_si128(sums),hi=_mm256_extracti128_si256(sums,1);
++        _mm_storeu_si128((__m128i*)y->bsums,_mm_unpacklo_epi16(lo,hi));
++        _mm_storeu_si128((__m128i*)(y->bsums+8),_mm_unpackhi_epi16(lo,hi));
++        y->d=1.f/iscale;
++    }
++    return true;
++}
++#undef DS4_HASWELL
++#endif
++}
+diff --git a/src/ds4/ds4_iq_cpu.cpp b/src/ds4/ds4_iq_cpu.cpp
+--- a/src/ds4/ds4_iq_cpu.cpp
++++ b/src/ds4/ds4_iq_cpu.cpp
+@@ -48,6 +48,10 @@
+ #else
+ #define IQ_AVX2
+ #define IQ_AVX1
++#endif
++
++#if defined(MAYA_NATIVE_EXPERTS)
++#include "ds4_hsw_q8.hpp"
+ #endif
+ 
+ namespace maya::ds4::gguf {
+@@ -1866,6 +1870,13 @@
+     detail::prepare_cpu_rows(type, GGML_TYPE_IQ1_S, own_nt, kc::native_rows1_exact, kc::native_multi_rows_exact);
+ }
+ 
++void iq_cpu_quant_hsw(int act, const float* x, int k, void* dst) {
++#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
++    if (act == GGML_TYPE_Q8_K && isa().avx2 && hsw::quant8(x,k,dst)) return;
++#endif
++    iq_cpu_quant(act,x,k,dst);
++}
++
+ void iq_cpu_quant(int act, const float* x, int k, void* dst) {
+     kc::NativeFmt n;
+     n.gu_act = act;
+@@ -2373,6 +2384,7 @@
+ }
+ void iq_cpu_prepare_rows(int) {}
+ void iq_cpu_quant(int, const float*, int, void*) {}
++void iq_cpu_quant_hsw(int, const float*, int, void*) {}
+ void iq_cpu_gate_up(const IqCpu&, const uint8_t*, const uint8_t*, const void* const*, int, float* const*, int, int,
+                     float) {}
+ void iq_cpu_down(const IqCpu&, const uint8_t*, const void* const*, int, float* const*, int, int) {}
+diff --git a/src/ds4/ds4_kernels.cu b/src/ds4/ds4_kernels.cu
+--- a/src/ds4/ds4_kernels.cu
++++ b/src/ds4/ds4_kernels.cu
+@@ -1,6 +1,7 @@
+ // src/ds4/ds4_kernels.cu - DeepSeek-V4.1's device kernels (see ds4_kernels.cuh).  No fast math here: the rotary
+ // angles, the softmaxes and the roundings follow the reference's F32 arithmetic.  A window's token is blockIdx.y.
+ #include "ds4_kernels.cuh"
++#include "wv1030.h"
+ #include "ds4_ar_plan.hpp"
+ #include "ds4_cpu_prefill_state.hpp"
+ #include "ds4_peer_cuda_compat.cuh"  // (the HIP names the peer all-reduce uses, on CUDA)
+@@ -9578,5 +9579,188 @@
+     }
+ }
+ 
++
++// gfx1030, single device, R=256 and V=129280. One wave per row.
++// Retain 8 floats of the selected embedding per lane for several vocabulary
++// rows. No intermediate write of a full biased logit vector to VRAM.
++__device__ __forceinline__ void wv_reduce(float& x,int& i) {
++    for(int d=16;d>0;d>>=1) {
++        const float v=__shfl_xor_sync(0xffffffffu,x,d);
++        const int j=__shfl_xor_sync(0xffffffffu,i,d);
++        if(v>x || (x==v && j<i)) {x=v;i=j;}
++    }
++}
++constexpr int wv_nblocks=2048;
++__global__ void __launch_bounds__(128) wv_map(const float* __restrict__ logits,const uint16_t* __restrict__ E,
++        const uint8_t* __restrict__ Hq,const int* __restrict__ token,unsigned* __restrict__ tmp) {
++    const unsigned lane=threadIdx.x&31,warp=threadIdx.x>>5;
++    const uint16_t* e=E+size_t(*token)*256+lane*8;
++    float u[8];
++    #pragma unroll
++    for(int a=0;a<8;++a)u[a]=bf16f(e[a]);
++    float best=__int_as_float(0xff800000); int id=wave_v;
++    for(int v=int(blockIdx.x)*4+int(warp);v<wave_v;v+=wv_nblocks*4) {
++        const auto b=Hq+size_t(v)*272+(lane>>2)*34;
++        const float d=__half2float(__ushort_as_half(*(const uint16_t*)b));
++        const auto q=(const uint16_t*)(b+2+(lane&3)*8);
++        float t=0;
++        #pragma unroll
++        for(int j=0;j<4;j++) {
++            const uint16_t v2=q[j];
++            t=fmaf(float(int8_t(v2&255u)),u[2*j],t);
++            t=fmaf(float(int8_t(v2>>8)),u[2*j+1],t);
++        }
++        const float a=warp_sum(fmaf(d,t,0.0f));
++        const float x=logits[v]+a;
++        if(x>best){best=x;id=v;}
++    }
++    // All lanes have the same sum after the XOR butterfly for finite values.
++    if(lane==0){
++        const int j=int(blockIdx.x)*4+int(warp);
++        tmp[j]=__float_as_uint(best); tmp[j+wv_nblocks*4]=id;
++    }
++}
++__global__ void __launch_bounds__(256) wv_pick(const unsigned* tmp,int* out){
++    const int t=threadIdx.x;
++    float best=__int_as_float(0xff800000); int id=wave_v;
++    #pragma unroll 4
++    for(int j=t;j<wv_nblocks*4;j+=256){
++        float x=__uint_as_float(tmp[j]); int v=int(tmp[j+wv_nblocks*4]);
++        if(x>best || (x==best && v<id)){best=x;id=v;}
++    }
++    wv_reduce(best,id);
++    __shared__ float b[8];__shared__ int k[8];
++    if((t&31)==0){b[t>>5]=best;k[t>>5]=id;}
++    __syncthreads();
++    if(t<32){
++        best=t<8?b[t]:__int_as_float(0xff800000);id=t<8?k[t]:wave_v;
++        wv_reduce(best,id);
++        if(t==0)*out=(id==wave_v?0:id);
++    }
++}
++void wave_markov(const float* logits,const uint16_t* E,const uint8_t* Hq,const int* token,int* out,unsigned* tmp,void* stream){
++    auto s=(cudaStream_t)stream;
++    wv_map<<<wv_nblocks,128,0,s>>>(logits,E,Hq,token,tmp);
++    wv_pick<<<1,256,0,s>>>(tmp,out);
++}
++// Independent finite, concentrated, signed-zero, tied, and history-penalty
++// cases. Both paths use identical inputs, seeds and RNG counters.
++int wave_test(){
++    using namespace maya::kernels;
++    #define WV(x) do{if(!(x)){std::fprintf(stderr,"WV_FAIL %d %s\n",__LINE__,#x);return 71;}}while(0)
++    #define HW(x) WV((x)==cudaSuccess)
++    const int V=wave_v,N=16,H=512;
++    cudaStream_t s;HW(cudaStreamCreate(&s));
++    float *l,*c;int *a,*b,*h,*d;uint16_t *e;uint8_t *q; unsigned *scratch;SpecList *pdist;
++    HW(cudaMalloc((void**)&l,sizeof(float)*V*N));HW(cudaMalloc((void**)&c,sizeof(float)*V));
++    HW(cudaMalloc((void**)&a,4*N));HW(cudaMalloc((void**)&b,4*N));HW(cudaMalloc((void**)&d,4*N));
++    HW(cudaMalloc((void**)&h,4*N*H));HW(cudaMalloc((void**)&e,512*8));
++    HW(cudaMalloc((void**)&q,size_t(V)*272));HW(cudaMalloc((void**)&pdist,sizeof(SpecList)*N));
++    HW(cudaMalloc((void**)&scratch,wave_pitch*4*N));
++    unsigned state=37819;
++    auto rnd=[&](){state=state*1664525u+1013904223u;return state;};
++    std::vector<float> scores(V*N);
++    std::vector<int> hist(H*N);
++    std::vector<uint16_t> em(256*8),wt(V*136);
++    std::vector<SpecList> list(N);
++    int draft[N],old[N],now[N];
++    for(auto& v:em)v=uint16_t(0x3d00+(rnd()%768)+((rnd()>>31)<<15));
++    for(unsigned i=0;i<wt.size();i++)wt[i]=(i%17==0)?uint16_t(0x1900+rnd()%512):uint16_t(rnd());
++    HW(cudaMemcpy(e,em.data(),em.size()*2,cudaMemcpyHostToDevice));HW(cudaMemcpy(q,wt.data(),wt.size()*2,cudaMemcpyHostToDevice));
++    for(int i=0;i<N*H;i++)hist[i]=(i%3==0?-1:(i%3==1?37:int(rnd()%V)));
++    HW(cudaMemcpy(h,hist.data(),N*H*4,cudaMemcpyHostToDevice));
++    auto send=[&](){return cudaMemcpy(l,scores.data(),size_t(V)*N*4,cudaMemcpyHostToDevice);};
++    SamplerParams g;g.greedy=true;g.temperature=0;
++    cudaEvent_t begin,end;HW(cudaEventCreate(&begin));HW(cudaEventCreate(&end));
++    auto time_us=[&](auto f,int reps){
++        for(int z=0;z<2;++z)f();
++        if(cudaEventRecord(begin,s)!=cudaSuccess)return -1.0;
++        for(int z=0;z<reps;++z)f();
++        if(cudaEventRecord(end,s)!=cudaSuccess || cudaEventSynchronize(end)!=cudaSuccess)return -1.0;
++        float ms=0; if(cudaEventElapsedTime(&ms,begin,end)!=cudaSuccess)return -1.0;
++        return 1000.0*ms/reps;
++    };
++    for(int i=0;i<V;i++)scores[i]=float(int(rnd()%801)-400)*0.0001f;
++    HW(send());
++    auto stock_m=[&](){
++        markov_add_q8(c,e,q,d,V,256,s);
++        sample_tokens(c,1,V,nullptr,0,g,a,s);
++    };
++    auto wave_m=[&](){wave_markov(l,e,q,d,b,scratch,s);};
++    for(int run=0;run<12;++run){
++        int id=run%8;
++        if(run==8) {
++            HW(cudaMemset(q,0,size_t(V)*272));
++            for(int j=0;j<V;j++)scores[j]=(j%2==0?-0.f:0.f);
++            HW(send());
++        }else if(run==9){scores[117777]=scores[511]=99.f;HW(send());}
++        else if(run==10){scores[117777]=101.f;HW(send());}
++        else if(run==11){scores[V-1]=102.f;HW(send());}
++        HW(cudaMemcpy(d,&id,4,cudaMemcpyHostToDevice));
++        HW(cudaMemcpyAsync(c,l,4*V,cudaMemcpyDeviceToDevice,s));
++        stock_m();wave_m();
++        HW(cudaStreamSynchronize(s));HW(cudaMemcpy(old,a,4,cudaMemcpyDeviceToHost));HW(cudaMemcpy(now,b,4,cudaMemcpyDeviceToHost));
++        if(now[0]!=old[0])std::fprintf(stderr,"markov case %d old %d new %d\n",run,old[0],now[0]);
++        WV(old[0]==now[0]);
++        if(run==5){
++            auto old_time=time_us(stock_m,24);auto new_time=time_us(wave_m,24);
++            WV(old_time>0 && new_time>0);std::fprintf(stderr,"WaveMicro markov %.3f %.3f us\n",old_time,new_time);
++        }
++    }
++    int tests=0,values=0;
++    for(int data=0;data<6;data++){
++        for(int t=0;t<N;t++)for(int j=0;j<V;++j){
++            float x=float(int(rnd()%1000001)-500000)*0.000013f;
++            if(data==0)x=(j&1)?0.0f:-0.0f;
++            if(data==1)x=j<6000?19.f:0.f;
++            if(data==2)x=float(int(rnd()%29)-14);
++            if(data==3)x=10.f;
++            if(data>=3 && j==37)x=7.02f;
++            if(data==5 && j==(t+1)*1513)x=23.f;
++            scores[t*V+j]=x;
++        }
++        HW(send());
++        for(int i=0;i<N;i++){
++            list[i].n=1;list[i].ids[0]=draft[i]=data==5?(i+1)*1513:(i%2?37:int(rnd()%V));list[i].p[0]=1.;
++        }
++        HW(cudaMemcpy(d,draft,4*N,cudaMemcpyHostToDevice));
++        HW(cudaMemcpy(pdist,list.data(),N*sizeof(SpecList),cudaMemcpyHostToDevice));
++        for(int j=0;j<16;j++){
++            const int ns[]={1,2,3,4,5,7,9,15};
++            int n=ns[j%8];bool pen=j>=8;
++            int ks[]={1,8,13,20,40,50,64,0};
++            SamplerParams p;p.greedy=false;p.temperature=pen?.7f:.2f;p.top_k=ks[j%8];p.top_p=(j%3==0?1.f:(pen?.8f:.95f));
++            p.penalty_present=pen?1.5f:0;p.penalty_last_n=pen?H:0;p.min_p=(j%4==0)?.05f:0;
++            p.counter=1500+j;p.seed=uint64_t(rnd())<<32|rnd();
++            int* hr=pen?h:nullptr;
++            auto stock_v=[&](){
++                sample_verify(l,n,V,p,pdist,d,a,s,hr,pen?H:0);
++                SamplerParams v=p;v.counter+=n;
++                sample_tokens(l+size_t(n)*V,1,V,pen?h+H*n:nullptr,pen?H:0,v,a+n,s);
++            };
++            auto wave_vf=[&](){wave_verify(l,n,p,d,b,s,hr,pen?H:0,scratch);};
++            stock_v();wave_vf();
++            HW(cudaStreamSynchronize(s));HW(cudaMemcpy(old,a,(n+1)*4,cudaMemcpyDeviceToHost));
++            HW(cudaMemcpy(now,b,(n+1)*4,cudaMemcpyDeviceToHost));
++            for(int r=0;r<=n;++r){
++                if(old[r]!=now[r])std::fprintf(stderr,"verdict data %d j %d row %d old %d new %d\n",data,j,r,old[r],now[r]);
++                WV(old[r]==now[r]);values++;
++            }
++            tests++;
++            if(data==4 && (j==4||j==11)){
++                auto t0=time_us(stock_v,20);auto t1=time_us(wave_vf,20);WV(t0>0 && t1>0);
++                std::fprintf(stderr,"WaveMicro verify+bonus penalty=%d rows=%d %.3f %.3f us\n",int(pen),n+1,t0,t1);
++            }
++        }
++    }
++    HW(cudaStreamSynchronize(s));
++    HW(cudaFree(l));HW(cudaFree(c));HW(cudaFree(a));HW(cudaFree(b));HW(cudaFree(h));HW(cudaFree(d));HW(cudaFree(e));HW(cudaFree(q));HW(cudaFree(scratch));HW(cudaFree(pdist));
++    HW(cudaEventDestroy(begin));HW(cudaEventDestroy(end));HW(cudaStreamDestroy(s));
++    std::fprintf(stderr,"WavePass 12 markov, %d verify+bonus, %d outputs exact\n",tests,values);
++    #undef HW
++    #undef WV
++    return 0;
++}
++
+ }  // namespace maya::ds4
+ 
+diff --git a/src/ds4/ds4_main.cpp b/src/ds4/ds4_main.cpp
+--- a/src/ds4/ds4_main.cpp
++++ b/src/ds4/ds4_main.cpp
+@@ -55,6 +55,7 @@
+ #endif
+ 
+ #include <algorithm>
++#include "wv1030.h"
+ #include <atomic>
+ #include <chrono>
+ #include <climits>
+@@ -629,6 +630,15 @@
+     return true;
+ }
+ 
++// The launch profile selects a single policy for the process.
++static int wv_mode() {
++    const char* mode = std::getenv("MAYA_WV1030");
++    if (!mode || !*mode) return 0;
++    if (std::string(mode) == "11") return 11;
++    if (std::string(mode) == "15") return 15;
++    return -1;
++}
++
+ struct Req {
+     long long max_new = 0;
+     float temperature = 0.0f, top_p = 1.0f, min_p = 0.0f;
+@@ -889,6 +899,12 @@
+ 
+ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float conf_min, const std::string& pack,
+           Lookup* lk, DraftCost* dc, bool repeatable = false) {
++    const int wave = wv_mode();
++    if (wave < 0 || (wave && (m.seq_count() != 1 || !m.wave_mode(wave)))) {
++        std::fprintf(stderr, "Unsupported W6800 profile or engine configuration\n");
++        return 72;
++    }
++    if (wave) std::fprintf(stderr, "W6800 DSpark profile %d active\n", wave);
+     const maya::ds4::Stats s_serve0 = m.stats();   // (DS4_PROF: the whole serve's windows, the shutdown line)
+     std::vector<int> eos = parse_ids(eos_list);
+     // (MAYA_MIXED_FRONT: the first layers here, the rest in a second engine - pictures and log-probabilities are not
+@@ -4192,6 +4208,11 @@
+ }  // namespace
+ 
+ int main(int argc, char** argv) {
++    if (argc == 2 && std::string(argv[1]) == "--wave-config") {
++        std::printf("%d\n", wv_mode());
++        return wv_mode() < 0 ? 2 : 0;
++    }
++    if (argc == 2 && std::string(argv[1]) == "--wave-test") return maya::ds4::wave_test();
+     maya::platform::env_aliases();   // (MAYA_* settings under their older names too)
+ #if defined(__linux__)
+     // the kernel's NUMA balancing (kernel.numa_balancing=1) scans memory whose policy migrates on fault: every thread
+diff --git a/src/ds4/ds4_model.cu b/src/ds4/ds4_model.cu
+--- a/src/ds4/ds4_model.cu
++++ b/src/ds4/ds4_model.cu
+@@ -11,6 +11,7 @@
+ //   h = post * moe + comb^T h;  pre = f_pre
+ // and after the last layer logits = head(rmsnorm(sum_s pre[s] h[s])).
+ #include "ds4_model.hpp"
++#include "wv1030.h"
+ #include "ds4_adapt.hpp"
+ #include "ds4_ar_plan.hpp"
+ #include "ds4_borrow.hpp"
+@@ -39,6 +40,7 @@
+ #include "ds4_lane_parity.hpp"
+ #include "ds4_lane_quant.hpp"
+ #include "ds4_lane_wave.hpp"
++#include "ds4_hsw_duo.hpp"
+ #include "ds4_check_policy.hpp"
+ #include "ds4_peer_cuda_compat.cuh"  // (the HIP names the peer all-reduce uses, on CUDA)
+ #include "ds4_peer_vmm.hpp"          // (MAYA_DS4_PEER_VMM: peer access per allocation, not per context)
+@@ -118,6 +120,7 @@
+ #endif
+ 
+ namespace maya::ds4 {
++
+ namespace x3 = maya::kernels::exl3;
+ namespace kc = maya::kernels::cpu;
+ namespace gf = maya::kernels::glmf;
+@@ -2065,6 +2068,9 @@
+     // a sampled round's drafts: the distribution q each one was drawn from (its kept list, on the head device) for
+     // verify()'s rule - a point at the draft for the drafter's argmax; and the chain they were drawn with (verify()
+     // checks it is its own)
++    unsigned* wave_buf=nullptr;
++    int wave_flags = 0;
++    bool wh_checked=false;
+     maya::kernels::SpecList* d_specq = nullptr;
+     std::vector<maya::kernels::SpecList> h_specq = std::vector<maya::kernels::SpecList>(kWin);
+     bool drafts_q = false;
+@@ -3481,6 +3487,75 @@
+         std::fflush(dump_l);
+     }
+ 
++    // The chunk owns these handles both on successful shutdown and on a
++    // failed fit attempt. The caller selects the creating device first.
++    static void release_chunk_handles(Chunk& c) {
++        if (c.yc_restorer) c.yc_restorer.reset();
++        if (c.blas) { cublasDestroy(c.blas); c.blas = nullptr; }
++        auto release = [](cudaEvent_t& e) {
++            if (e) { cudaEventDestroy(e); e = nullptr; }
++        };
++        for (auto* e : {&c.ar_go, &c.ar_done, &c.ev_bounds, &c.src_done, &c.hand_in_ready,
++                        &c.hand_in_copied, &c.hand_out_copied, &c.hand_out_done}) release(*e);
++        for (auto& e : c.filled) release(e);
++        for (auto& e : c.freed) release(e);
++        for (auto& e : c.emb_ev) release(e);
++        for (auto& e : c.eg_ev) release(e);
++        for (auto& e : c.ar_aux.ev) release(e);
++        for (auto& e : c.ar_aux2.ev) release(e);
++        for (auto& e : c.ar_own_free) release(e);
++        for (auto* v : {&c.stage_ev, &c.ring_fill, &c.ring_free, &c.yc_ready_ev,
++                        &c.yc_done_ev, &c.yc_restored_ev})
++            for (auto& e : *v) release(e);
++        for (auto* stream : {&c.cs, &c.ar_aux.s2, &c.ar_s, &c.ar_aux2.s2, &c.hand_st, &c.src_st}) {
++            if (*stream) { cudaStreamDestroy(*stream); *stream = nullptr; }
++        }
++    }
++
++    // Called once, with all producers joined. Pipeline slot zero aliases
++    // the original device/source events. Free only slot one's extra set.
++    void release_lane_handles() {
++        for (size_t di = 0; di < devs.size(); ++di) {
++            Dev& d = devs[di];
++            if (cudaSetDevice(d.id) != cudaSuccess) continue;
++            if (di < chunks.size() && chunks[di]) release_chunk_handles(*chunks[di]);
++            for (cudaEvent_t e : {d.hc_go, d.hc_done, d.ol_go, d.ol_q, d.ol_done, d.ev_seed, d.ev_out})
++                if (e) cudaEventDestroy(e);
++            if (d.st2) cudaStreamDestroy(d.st2);
++            // Calibration creates a PCIe copy stream even if it selects
++            // zero layers for streaming. It is independent of d.st2.
++            if (di < ln_dev.size() && ln_dev[di].cs) cudaStreamDestroy(ln_dev[di].cs);
++            for (const auto* v : {&idle_ev, &rc_go, &pslot[1].ev_out})
++                if (di < v->size() && (*v)[di]) cudaEventDestroy((*v)[di]);
++            for (size_t k = di * kTabIn; k < (di + 1) * kTabIn && k < tab_ev.size(); ++k)
++                if (tab_ev[k]) cudaEventDestroy(tab_ev[k]);
++            if (di < rc_cs.size() && rc_cs[di]) cudaStreamDestroy(rc_cs[di]);
++            for (auto& b : sw_bufs)
++                if (di < b.st.size() && b.st[di]) cudaStreamDestroy(b.st[di]);
++            if ((int) di == head_dev) {
++                for (auto e : chunk_done) if (e) cudaEventDestroy(e);
++                for (auto& slot : pslot) if (slot.ev_head) cudaEventDestroy(slot.ev_head);
++                if (pipe_st) cudaStreamDestroy(pipe_st);
++            }
++        }
++        for (size_t j = 0; j < srcs.size(); ++j) {
++            const Src& s = srcs[j];
++            if (!s.ev_ckv && !s.ev_ik) continue;
++            if (cudaSetDevice(devs[(size_t) L[(size_t) s.layer].dev].id) != cudaSuccess) continue;
++            if (s.ev_ckv) cudaEventDestroy(s.ev_ckv);
++            if (s.ev_ik) cudaEventDestroy(s.ev_ik);
++            for (const auto* v : {&pslot[1].ev_ckv, &pslot[1].ev_ik})
++                if (j < v->size() && (*v)[j]) cudaEventDestroy((*v)[j]);
++        }
++        for (Layer& l : L) {
++            for (size_t j = 0; j < l.rc_ev.size(); ++j) {
++                if (!l.rc_ev[j]) continue;
++                const int di = member(l, int(j % l.nm)).dev;
++                if (cudaSetDevice(devs[(size_t) di].id) == cudaSuccess) cudaEventDestroy(l.rc_ev[j]);
++            }
++        }
++    }
++
+     ~Impl() {
+ #if !defined(MAYA_USE_HIP)
+         if (mtp_graph_exec != nullptr) {
+@@ -3516,23 +3591,6 @@
+             if (G.hred) G.hred->drain();
+         for (auto& G : groups) G.hred.reset();
+         for (auto& G : groups) G.cpre.reset();
+-        for (size_t i = 0; i < chunks.size(); ++i)
+-            if (chunks[i]) {
+-                cudaSetDevice(devs[i].id);
+-                if (chunks[i]->blas) cublasDestroy(chunks[i]->blas);
+-                if (chunks[i]->yc_restorer) chunks[i]->yc_restorer.reset();
+-                if (chunks[i]->hand_in_ready) cudaEventDestroy(chunks[i]->hand_in_ready);
+-                if (chunks[i]->hand_in_copied) cudaEventDestroy(chunks[i]->hand_in_copied);
+-                if (chunks[i]->hand_out_copied) cudaEventDestroy(chunks[i]->hand_out_copied);
+-                if (chunks[i]->hand_out_done) cudaEventDestroy(chunks[i]->hand_out_done);
+-                if (chunks[i]->src_done) cudaEventDestroy(chunks[i]->src_done);
+-                for (cudaEvent_t e : chunks[i]->ar_own_free) if (e) cudaEventDestroy(e);
+-                if (chunks[i]->hand_st) cudaStreamDestroy(chunks[i]->hand_st);
+-                if (chunks[i]->src_st) cudaStreamDestroy(chunks[i]->src_st);
+-                for (cudaEvent_t e : chunks[i]->yc_ready_ev) if (e) cudaEventDestroy(e);
+-                for (cudaEvent_t e : chunks[i]->yc_done_ev) if (e) cudaEventDestroy(e);
+-                for (cudaEvent_t e : chunks[i]->yc_restored_ev) if (e) cudaEventDestroy(e);
+-            }
+         quit.store(true);
+         if (service.joinable()) service.join();
+         rh_lead_end();
+@@ -3578,6 +3636,12 @@
+         // Stop all flow I/O queues before freeing staging/RAM/store memory they may read or write.
+         for (auto& c : chunks)
+             if (c) c->io.reset();
++        {
++            std::lock_guard<std::mutex> lk(rc_mu);
++        }
++        rc_cv.notify_all();
++        if (rc_th.joinable()) rc_th.join();
++        release_lane_handles();
+         for (size_t i = 0; i < ram_chunks.size(); ++i) {
+             if (i < zc_chunk.size() && zc_chunk[i]) cudaHostUnregister(ram_chunks[i]);
+             os::anon_free(ram_chunks[i], ram_chunk_bytes[i]);
+@@ -3590,11 +3654,6 @@
+             if (m.dev < 0 || (size_t) m.dev >= prof_pool.size()) continue;
+             if (cudaSetDevice(m.dev) == cudaSuccess) (void) cudaEventDestroy(m.ev);
+         }
+-        {
+-            std::lock_guard<std::mutex> lk(rc_mu);
+-        }
+-        rc_cv.notify_all();
+-        if (rc_th.joinable()) rc_th.join();
+         for (Dev& d : devs) {
+             cudaSetDevice(d.id);
+             for (void* p : d.allocs) cudaFree(p);
+@@ -6777,6 +6836,8 @@
+                 return false;
+             if (g.n_mtp > 0 && !dalloc(d, d.tap, (size_t) tap_cap * D, err)) return false;
+             if (g.n_mtp > 0 && (int) di == head_dev && !dalloc(d, d_confv, kWin, err)) return false;
++            if (spec_bufs() && (int)di==head_dev && devs.size()==1 && g.vocab==wave_v &&
++                std::getenv("MAYA_WV1030") && !dalloc(d,wave_buf,size_t(kWin)*wave_pitch,err))return false;
+             if (spec_bufs() && (int) di == head_dev && (!dalloc(d, d_ints, 64, err) || !dalloc(d, d_specq, kWin, err)))
+                 return false;
+             CK(cudaEventCreateWithFlags(&d.ev_out, cudaEventDisableTiming));
+@@ -8064,17 +8125,7 @@
+                 cudaDeviceSynchronize();
+                 (void) cudaGetLastError();
+                 if (di < chunks.size() && chunks[di] != nullptr) {
+-                    Chunk& c = *chunks[di];
+-                    if (c.blas != nullptr) cublasDestroy(c.blas);
+-                    for (cudaStream_t s : {c.cs, c.ar_aux.s2, c.ar_s, c.ar_aux2.s2, c.hand_st, c.src_st})
+-                        if (s != nullptr) cudaStreamDestroy(s);
+-                    std::vector<cudaEvent_t> evs = {c.ar_go, c.ar_done, c.ev_bounds, c.src_done};
+-                    for (int i = 0; i < Chunk::kParts; ++i) evs.push_back(c.filled[i]), evs.push_back(c.freed[i]);
+-                    for (int sl = 0; sl < 2; ++sl) evs.push_back(c.emb_ev[sl]), evs.push_back(c.eg_ev[sl]);
+-                    for (cudaEvent_t e : c.ar_aux.ev) evs.push_back(e);
+-                    for (cudaEvent_t e : c.ar_aux2.ev) evs.push_back(e);
+-                    for (cudaEvent_t e : evs)
+-                        if (e != nullptr) cudaEventDestroy(e);
++                    release_chunk_handles(*chunks[di]);
+                 }
+                 while (d.allocs.size() > m0[di].allocs) {
+                     cudaFree(d.allocs.back());
+@@ -16404,6 +16455,12 @@
+             std::fflush(stderr);
+             std::abort();
+         }
++        const bool matches = E == 5120 && FF == 2304 && fm.tg == 16 && (fm.td == 18 || fm.td == 16) &&
++                             fm.gu_blk == 256 && fm.d_blk == 256;
++        // The dual-socket path is opt-in and restricted to the measured expert layout.
++        // Quantization checks the host ISA and falls back per row.
++        const int mode = matches && (wave_flags & 8) ? 3 : 0;
++        auto quant_row = (mode & 1) ? gg::iq_cpu_quant_hsw : gg::iq_cpu_quant;
+         const float lim = g.lim;
+         {   // (os::prefetch_cold, as above: the resident ones are left alone - on Windows the hint walks every page of a
+             // range, ~0.13 ms an IQ2_XXS expert, on the lane's critical path before the first entry computes.
+@@ -16463,7 +16520,7 @@
+             pools[0]->run(qp.jobs, [&](int j) {
+                 const auto sl = lane_par_quant_slice(qp, nb, j);
+                 const int t = xq_tok[sl.row];
+-                gg::iq_cpu_quant(fm.gu_act, x + (size_t) t * ldx + (size_t) sl.b0 * fm.gu_blk, sl.cnt * fm.gu_blk,
++                quant_row(fm.gu_act, x + (size_t) t * ldx + (size_t) sl.b0 * fm.gu_blk, sl.cnt * fm.gu_blk,
+                                  x_act_of(t) + (size_t) sl.b0 * fm.gu_blk_bytes);
+             });
+         }
+@@ -16472,7 +16529,7 @@
+         if (qmode == LaneXQuantMode::kSerial) {
+             for (int q = 0; q < nq; ++q) {
+                 const int t = xq_tok[q];
+-                gg::iq_cpu_quant(fm.gu_act, x + (size_t) t * ldx, E, x_act_of(t));
++                quant_row(fm.gu_act, x + (size_t) t * ldx, E, x_act_of(t));
+             }
+         }
+         static const bool flow = std::getenv("DS4_CPU_FLOW") == nullptr || std::atoi(std::getenv("DS4_CPU_FLOW")) != 0;
+@@ -16480,9 +16537,8 @@
+         const int J0 = ne * GB, J2 = ne * DB;
+         // step 0: entry (ord ? ord[j / GB] : j / GB)'s gate / up band j % GB over node X's rows (part X's rows of
+         // h in c_xhd); step 1: entry (ord ? ord[j] : j)'s h quantized; step 2: its down band j % DB
+-        auto step0 = [&](int X, int j) {
+-            const Ent& en = ents[(size_t) (ord != nullptr ? ord[j / GB] : j / GB)];
+-            const int r0 = X * FFh + (j % GB) * RB, r1 = std::min(X * FFh + FFh, r0 + RB);
++        auto gate_rows = [&](int X, int entry, int first, int end) {
++            const Ent& en = ents[(size_t) (ord != nullptr ? ord[entry] : entry)];
+             const void* ap[gg::kMxCpuMaxN];
+             float* hp[gg::kMxCpuMaxN];
+             for (int i = 0; i < en.n; ++i) {
+@@ -16492,24 +16548,31 @@
+             // (part X's rows, from where they are: a copy's part on node X, or the file's - whole rows, so any
+             // block size of the type)
+             gg::iq_cpu_gate_up(fm, ent_part(l, en, 0, X), ent_part(l, en, 1, X), ap, en.n, hp,
+-                               r0 - X * FFh, r1 - X * FFh, lim);
++                               first, end, lim);
++        };
++        auto step0 = [&](int X, int j) {
++            const int first = (j % GB) * RB;
++            gate_rows(X, j / GB, first, std::min(FFh, first + RB));
+         };
+         auto step1 = [&](int j) {
+             const Ent& en = ents[(size_t) (ord != nullptr ? ord[j] : j)];
+             for (int i = 0; i < en.n; ++i)
+-                gg::iq_cpu_quant(fm.d_act, c_xhd.data() + (size_t) (en.slot0 + i) * FF, FF,
++                quant_row(fm.d_act, c_xhd.data() + (size_t) (en.slot0 + i) * FF, FF,
+                                  aq + (size_t) (kWin + en.slot0 + i) * E * 4);
+         };
+-        auto step2 = [&](int X, int j) {
+-            const Ent& en = ents[(size_t) (ord != nullptr ? ord[j / DB] : j / DB)];
+-            const int r0 = X * Eh + (j % DB) * RD, r1 = std::min(X * Eh + Eh, r0 + RD);
++        auto down_rows = [&](int X, int entry, int first, int end) {
++            const Ent& en = ents[(size_t) (ord != nullptr ? ord[entry] : entry)];
+             const void* hp[gg::kMxCpuMaxN];
+             float* yp[gg::kMxCpuMaxN];
+             for (int i = 0; i < en.n; ++i) {
+                 hp[i] = aq + (size_t) (kWin + en.slot0 + i) * E * 4;
+                 yp[i] = c_yd.data() + (size_t) (en.slot0 + i) * E + (size_t) X * Eh;   // (part X's rows of it)
+             }
+-            gg::iq_cpu_down(fm, ent_part(l, en, 2, X), hp, en.n, yp, r0 - X * Eh, r1 - X * Eh);
++            gg::iq_cpu_down(fm, ent_part(l, en, 2, X), hp, en.n, yp, first, end);
++        };
++        auto step2 = [&](int X, int j) {
++            const int first = (j % DB) * RD;
++            down_rows(X, j / DB, first, std::min(Eh, first + RD));
+         };
+         const auto run_steps = [&] {   // (the phases as two batches, as before: the serial quant the serve thread's)
+             std::function<void(int)> f[4];
+@@ -16527,7 +16590,7 @@
+                 const int nsl = (int) slots.size();
+                 pools[0]->run(nsl * jpt, [&](int j) {
+                     const int sl = slots[(size_t) (j / jpt)], b0 = (j % jpt) * kBpb, cnt = std::min(kBpb, nb - b0);
+-                    gg::iq_cpu_quant(fm.d_act, c_xhd.data() + (size_t) sl * FF + (size_t) b0 * fm.d_blk,
++                    quant_row(fm.d_act, c_xhd.data() + (size_t) sl * FF + (size_t) b0 * fm.d_blk,
+                                      cnt * fm.d_blk, aq + (size_t) (kWin + sl) * E * 4 + (size_t) b0 * fm.d_blk_bytes);
+                 });
+             } else {
+@@ -16560,44 +16623,55 @@
+                 ord = lpt;
+             }
+         }
+-        alignas(64) FlowCnt fc[kSlots];
+-        for (int j = 0; j < ne; ++j) fc[j].gu.store(0, std::memory_order_relaxed), fc[j].q.store(0, std::memory_order_relaxed);
+-        std::function<void(int)> f[4];
+-        const int xq_n = xq_tickets ? nq : 0;   // (the rows' own tickets ahead of the wave, DS4_LANE_XQ)
+-        for (int X = 0; X < NH; ++X)
+-            f[X] = [&, X](int j) {
+-                if (j < xq_n) {   // (a window row's activation quantized: node 0's pool alone, as the h-quants)
+-                    if (X == 0) {
+-                        gg::iq_cpu_quant(fm.gu_act, x + (size_t) xq_tok[j] * ldx, E, x_act_of(xq_tok[j]));
+-                        xq_flag[xq_tok[j]].store(1, std::memory_order_release);
++        static const bool auto_rows = !ds4_env("DS4_LANE_JOBS") && !ds4_env("DS4_LANE_WAVE");
++        const bool duo = (mode & 2) && auto_rows && !xq_tickets && NH == 2 && ne > 0 && ne <= 12 &&
++                         pools.size() >= 2 && pools[0]->size() == 16 && pools[1]->size() == 17;
++        if (duo) {
++            const bool one = ne == 1;
++            hsw::Bands gate(ne, FFh, one ? 32 : 36, one ? 8 : 12, one ? 256 : 288);
++            hsw::Bands down(ne, Eh, one ? 48 : 40, 16, one ? 512 : 384);
++            hsw::run<12>(ne, gate, down, gate_rows, step1, down_rows,
++                         [&](int n, const std::function<void(int)>* jobs) { run_nodes(n, jobs); });
++        } else {
++            alignas(64) FlowCnt fc[kSlots];
++            for (int j = 0; j < ne; ++j) fc[j].gu.store(0, std::memory_order_relaxed), fc[j].q.store(0, std::memory_order_relaxed);
++            std::function<void(int)> f[4];
++            const int xq_n = xq_tickets ? nq : 0;   // (the rows' own tickets ahead of the wave, DS4_LANE_XQ)
++            for (int X = 0; X < NH; ++X)
++                f[X] = [&, X](int j) {
++                    if (j < xq_n) {   // (a window row's activation quantized: node 0's pool alone, as the h-quants)
++                        if (X == 0) {
++                            quant_row(fm.gu_act, x + (size_t) xq_tok[j] * ldx, E, x_act_of(xq_tok[j]));
++                            xq_flag[xq_tok[j]].store(1, std::memory_order_release);
++                        }
++                        return;
+                     }
+-                    return;
+-                }
+-                j -= xq_n;
+-                if (j < J0) {
+-                    const Ent& en = ents[(size_t) (ord != nullptr ? ord[j / GB] : j / GB)];
+-                    if (xq_n > 0)   // (its rows' quantizations first - the serial loop ran them before the batch)
+-                        for (int i = 0; i < en.n; ++i)
+-                            if (en.tok[i] < kWin)
+-                                flow_until(xq_flag[en.tok[i]], 1);
+-                    step0(X, j);
+-                    fc[j / GB].gu.fetch_add(1, std::memory_order_release);
+-                    return;
+-                }
+-                j -= J0;
+-                if (j < ne) {   // (the entry's h quantized once, node 0's pool alone: the serial loop's one entry)
+-                    if (X == 0) {
+-                        flow_until(fc[j].gu, NH * GB);
+-                        step1(j);
+-                        fc[j].q.store(1, std::memory_order_release);
++                    j -= xq_n;
++                    if (j < J0) {
++                        const Ent& en = ents[(size_t) (ord != nullptr ? ord[j / GB] : j / GB)];
++                        if (xq_n > 0)   // (its rows' quantizations first - the serial loop ran them before the batch)
++                            for (int i = 0; i < en.n; ++i)
++                                if (en.tok[i] < kWin)
++                                    flow_until(xq_flag[en.tok[i]], 1);
++                        step0(X, j);
++                        fc[j / GB].gu.fetch_add(1, std::memory_order_release);
++                        return;
+                     }
+-                    return;
+-                }
+-                j -= ne;   // (a down job: its entry's h quantized, which took its gate / up jobs all done)
+-                flow_until(fc[j / DB].q, 1);
+-                step2(X, j);
+-            };
+-        run_nodes(xq_n + J0 + ne + J2, f);
++                    j -= J0;
++                    if (j < ne) {   // (the entry's h quantized once, node 0's pool alone: the serial loop's one entry)
++                        if (X == 0) {
++                            flow_until(fc[j].gu, NH * GB);
++                            step1(j);
++                            fc[j].q.store(1, std::memory_order_release);
++                        }
++                        return;
++                    }
++                    j -= ne;   // (a down job: its entry's h quantized, which took its gate / up jobs all done)
++                    flow_until(fc[j / DB].q, 1);
++                    step2(X, j);
++                };
++            run_nodes(xq_n + J0 + ne + J2, f);
++        }
+         if (flow_check) {   // (the flow's outputs against the steps', bit for bit - twice the time)
+             int rows = 0;
+             for (const Ent& en : ents) rows = std::max(rows, en.slot0 + en.n);
+@@ -24141,6 +24215,10 @@
+         const auto picks = [&](int a, int b) {   // the markov bias of the token before, then that position's draft
+             for (int i = a; i < b; ++i) {
+                 float* row = hd.logits + (size_t) i * V;
++                if((wave_flags&1) && markov_q8 && !drafts_q && V==wave_v && R==256 && !dump_d && !tree_spec_on()){
++                    wave_markov(row,d_mk_embed,d_mk_head_q8,d_ints+i,d_ints+i+1,wave_buf,hd.st);
++                    continue;
++                }
+                 if (markov_q8) markov_add_q8(row, d_mk_embed, d_mk_head_q8, d_ints + i, V, R, hd.st);
+                 else markov_add(row, d_mk_embed, d_mk_head, d_ints + i, V, R, hd.st);
+                 if (drafts_q) {
+@@ -24164,10 +24242,38 @@
+             int nc = 0, keep = 0;   // confidences made; drafts the cut keeps so far
+             float cum = 1.0f;
+             made = 0;
++            int ready_rows=0;
+             for (int b : {0, 2, lim}) {
+                 b = std::min(b, lim);
+                 if (b > made) {
+-                    if (!head_share(hd, 0, hd.ao, b - made, err, false, made)) return false;
++                    if (b>ready_rows) {
++                        const bool together=(wave_flags&4) && made==0 && b==2 && lim>2 && lim<=5 &&
++                            lim<=head_cols_gguf && V==wave_v && D==5120 && hd.head.fmt==gg::kFmtQ8_0 &&
++                            !drafts_q && h_w[0]>=0.80f;
++                        const int end=together?lim:b;
++                        if (!head_share(hd,0,hd.ao,end-made,err,false,made)) return false;
++                        ready_rows=end;
++                        if(together){
++                            // Optional one-time direct equality check. Only in validation runs.
++                            if(!wh_checked && std::getenv("MAYA_WV_ASSERT")){
++                                std::vector<float> both(size_t(V)*end),split(both.size());
++                                size_t bytes=both.size()*sizeof(float);
++                                CK(cudaMemcpyAsync(both.data(),hd.logits,bytes,cudaMemcpyDeviceToHost,hd.st));
++                                CK(cudaStreamSynchronize(hd.st));
++                                if(!head_share(hd,0,hd.ao,2,err,false,0) || !head_share(hd,0,hd.ao,end-2,err,false,2))return false;
++                                CK(cudaMemcpyAsync(split.data(),hd.logits,bytes,cudaMemcpyDeviceToHost,hd.st));
++                                CK(cudaStreamSynchronize(hd.st));
++                                if(std::memcmp(both.data(),split.data(),bytes)!=0){
++                                    std::fprintf(stderr,"WaveFail split vs joint head mismatch\n");
++                                    err="joint projection check failed";return false;
++                                }
++                                wh_checked=true;
++                                std::fprintf(stderr,"WaveHeadCheck %d %d %zu exact\n",end,V,bytes);
++                            }
++                        }
++                    }
++                    // Keep Markov, the original cut, token selection and confidence
++                    // exactly at the old stage boundaries, even on an early exit.
+                     picks(made, b);
+                     made = b;
+                 }
+@@ -25313,7 +25419,9 @@
+             // never kept); past the first rejection the rows do not count
+             const bool own = drafts_q && dq_temp == temperature && dq_top_p == top_p && dq_top_k == top_k &&
+                              dq_min_p == min_p && dq_seed == seed && dq_counter == counter;
+-            if (!own) {   // the drafter's argmax: q a point at each draft
++            const bool joint=(wave_flags&2) && !own && n>0 && n<kWin && V==wave_v && lp_k<0 &&
++                cur_bias==nullptr && fly_cfg().window<=0 && pen_freq==0.0f && !tree_spec_on();
++            if (!own && !joint) {   // the drafter's argmax: q a point at each draft
+                 for (int i = 0; i < n; ++i) {
+                     h_specq[(size_t) i].n = 1;
+                     h_specq[(size_t) i].ids[0] = drafts[(size_t) i];
+@@ -25334,16 +25442,16 @@
+             sp.counter = counter;
+             sp.logit_bias = cur_bias;
+             int h = 0;
+-            const int* hr = pen_rows(p0 + 1, n, sp, h);
+-            maya::kernels::sample_verify(hd.logits, n, V, sp, d_specq, d_ints + 32, d_ints + 16, hd.st, hr, h);
+-            CK(cudaMemcpyAsync(h_idx, d_ints + 16, (size_t) n * 4, cudaMemcpyDeviceToHost, hd.st));
++            const int* hr = pen_rows(p0 + 1, n+int(joint), sp, h);
++            if(joint){
++                maya::kernels::wave_verify(hd.logits,n,sp,d_ints+32,d_ints+16,hd.st,hr,h,wave_buf);
++            }else maya::kernels::sample_verify(hd.logits, n, V, sp, d_specq, d_ints + 32, d_ints + 16, hd.st, hr, h);
++            CK(cudaMemcpyAsync(h_idx, d_ints + 16, (size_t) (n+int(joint)) * 4, cudaMemcpyDeviceToHost, hd.st));
+             if (!peer_ok()) return false;
+             CK(cudaStreamSynchronize(hd.st));
+             while (m < n && h_idx[m] == drafts[(size_t) m]) ++m;
+             if (fly_cfg().window > 0 && m < n) m = fly_apply(m, n, h_idx, drafts.data(), temperature, hd.logits, hd);
+-            next = m < n ? h_idx[m]
+-                         : sample_row(n, temperature, top_p, top_k, min_p, seed, counter + (uint64_t) n, cur_bias,
+-                                      p0 + 1 + n);
++            next = (joint || m<n) ? h_idx[m] : sample_row(n,temperature,top_p,top_k,min_p,seed,counter+(uint64_t)n,cur_bias,p0+1+n);
+         }
+         if (lp_k >= 0) {   // (each kept token's row - the drafts', then next's - before the window is undone)
+             for (int i = 0; i < m; ++i) tk[i] = drafts[(size_t) i];
+@@ -37044,6 +37152,13 @@
+ int Model::fed() const { return p_->fed_n; }
+ bool Model::cancelled() const { return p_->halted; }
+ bool Model::broken() { return p_->broken(); }
++bool Model::wave_mode(int flags) {
++    auto& q = *p_;
++    if ((flags != 11 && flags != 15) || !q.wave_buf || q.devs.size() != 1 || q.o.expert_cache)
++        return false;
++    q.wave_flags = flags;
++    return true;
++}
+ void Model::begin_request() {
+     // (#1006: the prompt path's GEMM warm-up finished first for every request, not only for a chunked read - its first
+     //  cuBLAS products load their kernels into the context, and a request right after the load (--bench, the speed
+diff --git a/src/ds4/ds4_model.hpp b/src/ds4/ds4_model.hpp
+--- a/src/ds4/ds4_model.hpp
++++ b/src/ds4/ds4_model.hpp
+@@ -311,6 +311,7 @@
+     int fed() const;   // the tokens the last feed() / feed_mark() took (all of them unless a yield)
+     /// A request starts (before its prompt): DISK_SKIP_AUTO may switch back on here, never mid-answer.
+     void begin_request();
++    bool wave_mode(int flags);
+     /// (#1026) > 0: this start came out short of --reserve-mib; the next keeps this many MiB beside it (its file)
+     int reserve_short_mib() const;
+     int64_t pos() const;
+diff --git a/src/ds4/wv1030.h b/src/ds4/wv1030.h
+new file mode 100644
+--- /dev/null
++++ b/src/ds4/wv1030.h
+@@ -0,0 +1,11 @@
++#pragma once
++#include "maya/kernels/sampler.hpp"
++#include <cstdint>
++namespace maya::ds4 {
++constexpr int wave_v=129280, wave_pitch=5120;
++void wave_markov(const float*,const uint16_t*,const uint8_t*,const int*,int*,unsigned*,void*);
++int wave_test();
++}
++namespace maya::kernels {
++void wave_verify(const float*,int,const SamplerParams&,const int*,int*,void*,const int*,int,unsigned*);
++}
+diff --git a/src/kernels/cuda/sampler.cu b/src/kernels/cuda/sampler.cu
+--- a/src/kernels/cuda/sampler.cu
++++ b/src/kernels/cuda/sampler.cu
+@@ -178,10 +178,56 @@
+ // one block of 1024 threads per row (the launches below): the bound keeps every mode at 64 registers a thread, so a
+ // block fits the 64K-register file - unbounded, sm_75 (Turing) compiled the draft mode to 68 and its launch failed
+ // ("too many resources requested for launch") wherever the NextN block sat on a Turing card
++// One bit per vocabulary entry, only for penalty_freq == 0. Each row
++// uses its own history, including the hypothetical accepted prefix.
++__global__ void wv_presence(const int* h,int n,int hlen,unsigned* w) {
++    __shared__ unsigned bits[4040];
++    const int t=threadIdx.x;
++    for(int j=t;j<4040;j+=256)bits[j]=0;
++    __syncthreads();
++    auto hr=h+size_t(blockIdx.x)*n+(n-hlen);
++    for(int j=t;j<hlen;j+=256){
++        int v=hr[j];if(unsigned(v)<129280u)atomicOr(&bits[v>>5],1u<<(v&31));
++    }
++    __syncthreads();
++    for(int j=t;j<4040;j+=256)w[blockIdx.x*5120+1024+j]=bits[j];
++}
++__device__ __forceinline__ unsigned wv_order(float x) {
++    unsigned b=__float_as_uint(x);
++    if((b&0x7fffffffu)>0x7f800000u)return 0;
++    if(b==0x80000000u)b=0;
++    return b&0x80000000u?~b:b|0x80000000u;
++}
++template<bool PEN>
++__global__ void __launch_bounds__(256) wv_maxima(const float* l,SamplerParams p,unsigned* w){
++    const int t=threadIdx.x,b=blockIdx.x,v=b*256+t;
++    const int lane=t&31;
++    w+=blockIdx.y*5120;
++    float x=l[blockIdx.y*129280+v];
++    if(PEN)x=apply_penalties(x,(w[1024+(v>>5)]>>lane)&1,p);
++    unsigned key=wv_order(x);int id=v;
++    __shared__ unsigned keys[8];__shared__ int ids[8];
++    #pragma unroll
++    for(int s=0;s<2;++s){
++        #pragma unroll
++        for(int d=16;d>0;d>>=1){
++           unsigned u=__shfl_xor_sync(0xffffffffu,key,d);int j=__shfl_xor_sync(0xffffffffu,id,d);
++           if(u>key || (u==key && j<id)){id=j;key=u;}
++        }
++        if(s==0){
++            if(lane==0){keys[t>>5]=key;ids[t>>5]=id;}
++            __syncthreads();
++            if(t>=32)return;
++            key=t<8?keys[t]:0;id=t<8?ids[t]:129280;
++        }
++    }
++    if(t==0){w[b]=key;w[b+512]=id;}
++}
++
+ template <int MODE>
+ __global__ void __launch_bounds__(1024) sampler_kernel(const float* __restrict__ logits, int n_vocab, int n_tokens,
+                                const int* __restrict__ history, int history_len, const SamplerParams p,
+-                               int* __restrict__ out, SpecList* __restrict__ ql, const int* __restrict__ draft) {
++                               int* __restrict__ out, SpecList* __restrict__ ql, const int* __restrict__ draft, const unsigned* wave_tmp=nullptr) {
+     const int t = blockIdx.x;
+     if (t >= n_tokens) return;
+     const float* l = logits + (size_t) t * n_vocab;
+@@ -264,6 +310,47 @@
+     auto score = [&](int v) -> float {
+         return apply_penalties(p.logit_bias ? l[v] + p.logit_bias[v] : l[v], hit_count(v), p);
+     };
++
++    bool compact=false;
++    if constexpr (MODE==3) {
++        // The kth group maximum is a lower bound on the kth global value.
++        // Only the k best groups can contain a winner. Resolve every tie by
++        // the original token number, including the group's winning id.
++        const int a=threadIdx.x;
++        const unsigned* partial=wave_tmp+t*5120;
++        if(a<505){pool[a]=partial[a];pool[a+512]=partial[a+512];}
++        if(a==0)sh_ncoarse=0;
++        __syncthreads();
++        if(a<505){
++            const unsigned u=pool[a],v=pool[a+512];unsigned rank=0;
++            #pragma unroll 8
++            for(int j=0;j<505;j++)rank+=(pool[j]>u || (pool[j]==u && pool[512+j]<v));
++            if(rank<unsigned(k))pool[1024+rank]=a;
++        }
++        __syncthreads();
++        const int limit=pool[1024+k-1];
++        const unsigned floor_u=pool[limit],floor_v=pool[512+limit];
++        for(int j=a;j<k*256;j+=1024){
++            int ix=int(pool[1024+(j>>8)])*256+(j&255);
++            unsigned u=ordered(score(ix));
++            if(u>floor_u || (u==floor_u && unsigned(ix)<=floor_v)){
++                const int at=atomicAdd(&sh_ncoarse,1u);
++                if(at<256){pool[1280+at]=u;pool[1536+at]=ix;}
++            }
++        }
++        __syncthreads();
++        const int count=int(sh_ncoarse);
++        compact=(count>=k && count<=256);
++        if(compact && a<count){
++            const unsigned u=pool[1280+a],v=pool[1536+a];
++            int rank=0;
++            for(int j=0;j<count;++j)rank+=(pool[1280+j]>u || (pool[1280+j]==u && pool[1536+j]<v));
++            if(rank<k){sel_ids[rank]=int(v);sel_logit[rank]=score(v);}
++        }
++        __syncthreads();
++    }
++    // Includes the stock exact radix path for concentrated or tied inputs.
++    if(!compact){
+     for (int b = threadIdx.x; b < kBins; b += blockDim.x) coarse[b] = 0u;
+     if (threadIdx.x == 0) sh_ncoarse = 0u;
+     __syncthreads();
+@@ -398,6 +485,7 @@
+         __syncthreads();
+     }
+ 
++    }
+     // ---- top_p over the top_k list (penalised logits, descending as the selection produced them), then min_p,
+     // then temperature and one Philox draw - llama.cpp's order (issue #53).  Every thread computes the same chain
+     // redundantly over `sel_*` - the arithmetic is the serial kernel's, instruction for instruction - so they
+@@ -436,7 +524,7 @@
+     for (int i = 1; i < n_keep; ++i) smx = fmaxf(smx, scaled(i));
+     double sum = 0.0;
+     for (int i = 0; i < n_keep; ++i) sum += exp((double) scaled(i) - (double) smx);
+-    if constexpr (MODE == 0) {
++    if (MODE == 0 || (MODE == 3 && t == n_tokens-1)) {
+         const float u = philox_uniform(p.seed, p.counter + (uint64_t) t);
+         double cum = 0.0;
+         int pick = sel_ids[n_keep - 1];
+@@ -464,10 +552,11 @@
+             for (int i = 0; i < n_keep; ++i) { q->ids[i] = sel_ids[i]; q->p[i] = w[i]; }
+             out[t] = draw(philox_uniform(p.seed ^ kSpecDraftKey, p.counter + (uint64_t) t));
+         } else {
+-            const SpecList* q = ql + t;
++            const SpecList* q = MODE==3 ? nullptr : ql + t;
+             const int d = draft[t];
+-            const int qn = q->n < KMAX ? q->n : KMAX;
++            const int qn = MODE==3 ? 0 : (q->n < KMAX ? q->n : KMAX);
+             auto qof = [&](int id) -> double {
++                if constexpr(MODE==3)return id==d?1.0:0.0;
+                 for (int j = 0; j < qn; ++j)
+                     if (q->ids[j] == id) return q->p[j];
+                 return 0.0;
+@@ -580,4 +669,17 @@
+     spec_launched("sample_verify", stream);
+ }
+ 
++void wave_verify(const float* logits,int n,const SamplerParams& p,const int* draft,int* out,void* stream,
++                 const int* history,int h,unsigned* w){
++    const auto s=(cudaStream_t)stream;
++    const int rows=n+1;
++    const bool pen=p.penalty_last_n>0 && history && h>0;
++    if(pen)wv_presence<<<rows,256,0,s>>>(history,h,p.penalty_last_n<h?p.penalty_last_n:h,w);
++    if(pen)wv_maxima<true><<<dim3(505,rows),256,0,s>>>(logits,p,w);
++    else wv_maxima<false><<<dim3(505,rows),256,0,s>>>(logits,p,w);
++    sampler_kernel<3><<<rows,1024,pen?4040*sizeof(unsigned):0,s>>>(logits,129280,rows,
++        pen?history:nullptr,pen?h:0,p,out,nullptr,draft,w);
++    spec_launched("wave_verify",stream);
++}
++
+ }  // namespace maya::kernels

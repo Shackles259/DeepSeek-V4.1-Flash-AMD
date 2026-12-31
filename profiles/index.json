@@ -1,0 +1,32 @@
+{
+  "stock": {
+    "variant": "stock",
+    "reserve_mib": 3072
+  },
+  "dynamic": {
+    "variant": "dynamic",
+    "reserve_mib": 2048,
+    "MAYA_WV1030": "31"
+  },
+  "novel": {
+    "variant": "service",
+    "reserve_mib": 2048,
+    "profile": "novel",
+    "sha256": "f01c8544f93c7a548d5570d746a727e3dfcac21548bb85c93fc87c890e2a4e64",
+    "draft_vram": "68,44,40",
+    "conf": "0.42",
+    "cum": "0.36",
+    "MAYA_WV1030": "11"
+  },
+  "code": {
+    "variant": "service",
+    "reserve_mib": 2048,
+    "profile": "code",
+    "sha256": "79a11d94939706d0a61f93e656316ad658ba2a8762615d7754a4937f65d3791f",
+    "draft_vram": "102,84,40",
+    "conf": "0.56",
+    "cum": "0.51",
+    "MAYA_WV1030": "15",
+    "repeatable": true
+  }
+}

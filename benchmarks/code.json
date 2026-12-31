@@ -1,0 +1,150 @@
+{
+  "sampling": {
+    "temperature": 0.2,
+    "top_p": 0.95,
+    "top_k": 40,
+    "min_p": 0.0,
+    "presence_penalty": 0.0,
+    "repeat_penalty": 1.0
+  },
+  "tasks": {
+    "W": {
+      "prompt": "用 Python 写一个函数，合并有重叠的半开时间区间，返回排序结果。只写代码。",
+      "input_tokens": 27,
+      "input_sha256": "e01e09dc770565b532cec7ecc680f561cbaa71ba74dac5659c0b4c15700231a4"
+    },
+    "Python 缓存": {
+      "prompt": "用 Python 3 实现带容量上限和过期时间的 LRU 缓存，get、put 和 delete 均要支持。使用可注入的单调时钟，并覆盖过期、覆盖写入、淘汰和容量为零的单元测试。仅输出代码。",
+      "input_tokens": 58,
+      "input_sha256": "7296d866650199b0d16195558cbd7dc3222645891f8a407165e17b433fbcb1fb"
+    },
+    "TypeScript 异步": {
+      "prompt": "实现 TypeScript 泛型异步任务池，提供并发数上限、入队、暂停恢复、清空待执行项和等待所有任务结束功能。使用 Promise，补上成功、异常和暂停的测试。直接给完整代码。",
+      "input_tokens": 55,
+      "input_sha256": "bfa560c9e1bc051a81d95a7ab26dc9a87be1d6323243c7e9251a3a98b6bcc68b"
+    },
+    "C++ 图算法": {
+      "prompt": "用 C++20 编写可复用的有向图组件，支持增删边、Kahn 拓扑排序和带具体路径的环检测。节点编号不连续，输出顺序要可复现。包含 main 中的测试，只输出代码。",
+      "input_tokens": 58,
+      "input_sha256": "dc3d3ea8890c36e1c1ad61e0c923e17f6777d600c38c3455dff49e8dbe878bc0"
+    },
+    "SQL 分析": {
+      "prompt": "以 PostgreSQL 为例，有 orders(id, customer_id, created_at, total_cents, status) 和 order_items(order_id, sku, qty) 两张表。写出按月统计付费用户、首购人数、复购率、订单金额中位数和热销商品前三名的完整 SQL，并包含测试数据及相关索引。只输出 SQL。",
+      "input_tokens": 80,
+      "input_sha256": "d8f80553a14cdb83e6c5279bfbe031abca9739228420b412361a227e14d9c926"
+    },
+    "长题": {
+      "prompt": "请写一个完整的 Python 3.12 模块实现一个本地日志分析器。流式读取多份 JSON Lines 日志，通过 dataclass 建模，按时间桶与服务名统计请求数、错误率、延迟分位数、最慢的五条记录。用 argparse 构建命令行，支持缺失字段处理、时区转换、JSON 报告、文本报告，附带 unittest 覆盖空文件、非法数据、跨日和排序相同的情况。只输出完整代码，不解释。",
+      "input_tokens": 107,
+      "input_sha256": "07bf6e756ac17cdcb7f1ebbf95b5323b49acdac593df2e75b604a94e7a37bb5f"
+    },
+    "补充1": {
+      "prompt": "用 Python 3.12 写一个分页迭代器，输入获取单页的可调用对象，支持游标、页数上限、异步预取与取消，处理游标循环。依赖标准库，给类型注解和 unittest 测试。只输出完整 Python 源码。",
+      "input_tokens": 64,
+      "input_sha256": "704f86acf04d9d796e82064e097b436f0028b127db87272f6a97977a165a41c4"
+    },
+    "补充2": {
+      "prompt": "用 C++20 写一个可更新的区间中值查询结构，支持坐标压缩，读入点更新和区间查询指令。包含完整输入输出、边界测试和随机对拍。只输出 C++ 源码。",
+      "input_tokens": 51,
+      "input_sha256": "d2585e8229e310c5548870599d1b607e61566bf64a52920eab36063054d1aa68"
+    }
+  },
+  "columns": [
+    "phase",
+    "label",
+    "seed",
+    "limit"
+  ],
+  "requests": [
+    [
+      "warm",
+      "W",
+      1930,
+      64
+    ],
+    [
+      "real1",
+      "Python 缓存",
+      4200,
+      144
+    ],
+    [
+      "real1",
+      "TypeScript 异步",
+      4201,
+      144
+    ],
+    [
+      "real1",
+      "C++ 图算法",
+      4202,
+      144
+    ],
+    [
+      "real1",
+      "SQL 分析",
+      4203,
+      144
+    ],
+    [
+      "real1",
+      "长题",
+      6217,
+      288
+    ],
+    [
+      "real1",
+      "补充1",
+      2631,
+      160
+    ],
+    [
+      "real1",
+      "补充2",
+      2632,
+      160
+    ],
+    [
+      "real2",
+      "Python 缓存",
+      4311,
+      144
+    ],
+    [
+      "real2",
+      "TypeScript 异步",
+      4312,
+      144
+    ],
+    [
+      "real2",
+      "C++ 图算法",
+      4313,
+      144
+    ],
+    [
+      "real2",
+      "SQL 分析",
+      4314,
+      144
+    ],
+    [
+      "real2",
+      "长题",
+      6328,
+      288
+    ],
+    [
+      "real2",
+      "补充1",
+      2742,
+      160
+    ],
+    [
+      "real2",
+      "补充2",
+      2743,
+      160
+    ]
+  ]
+}

@@ -1,0 +1,9 @@
+.local/
+__pycache__/
+*.py[cod]
+*.gguf
+*.safetensors
+*.bin
+*.log
+.venv/
+.env

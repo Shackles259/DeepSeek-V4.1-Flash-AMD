@@ -1,0 +1,58 @@
+{
+  "architecture": "gfx1030",
+  "maya": "51748ca0ee993e970e7dd15f06bbac624531e102",
+  "patch_sha256": "cafb087002401b54a5c96ea49859c4e336b56241862d2d9396671a4a2aaa279e",
+  "binary_sha256": {
+    "stock": "310031b5705023c87fd9da9a13f2f7e0fc812a339e6a20d0e019274dbcb4512b",
+    "dynamic": "cb1e13e8b0cd37739b385f6af75e60d9f2dc6e50c1217514decf969e005eb48a"
+  },
+  "options": {
+    "gpu": 0,
+    "context": 262144,
+    "cpu_threads": null,
+    "reserve": 2304,
+    "draft_vram": null,
+    "driver_defaults": false
+  },
+  "driver": {
+    "GPU_MAX_HW_QUEUES": "3",
+    "HSA_ENABLE_SDMA": "0"
+  },
+  "seed_sha256": "44fb8ea94ba449b1eb2218e867453ff432613ac7fa285ba7087bd683296c97e2",
+  "preset": "dynamic",
+  "schedule_sha256": "5d2b21e6b93c95264a9cbca0c27235cc26a4aa882972d6c2b8a1729ad5a577f4",
+  "dynamic_patch_sha256": "5eb419b1196bec7116923cc2a4c85cbc47732cf0832fc9228adf3fba1bb594e2",
+  "activity": {
+    "markov": 6472,
+    "verify": 2079,
+    "joint_head": 1146,
+    "dual_batches": 99777,
+    "swaps": 9652
+  },
+  "profile_updated": true,
+  "mixed": true,
+  "mixed_seed_sha256": "f3da8f40ccac80c8e3ff53912aeb3720a62c0dc004e294954f8210ccbe05f359",
+  "priors_sha256": "8e33ec8e88f0cf85cb8e9f4c9cb8d903e0cc7d07c0f66b9ec5273c3a02bad08b",
+  "settings": {
+    "MAYA_DS4_PROMPT_PICK": "length:128",
+    "MAYA_DS4_LAST_WINDOW": "1",
+    "DS4_CACHE_INFLIGHT": "32",
+    "DS4_CACHE_THREADS": "2",
+    "DS4_CACHE_MARGIN": "1.62",
+    "DS4_CACHE_BONUS": "2.5",
+    "MAYA_DS4_DRAFT_VRAM": "102,84,40",
+    "MAYA_DS4_DRAFT_COST": "0"
+  },
+  "order": [
+    "novel",
+    "code"
+  ],
+  "extra_requests": 8,
+  "routes": {
+    "fiction": 18,
+    "code": 20,
+    "transitions": 4
+  },
+  "stock_source": "results/code.csv",
+  "stock_source_sha256": "612bff9650c90d5e9dca5b9e665b47e58214c56a2703e5a7b2e6c8294efaa8f8"
+}
